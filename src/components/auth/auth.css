@@ -281,6 +281,7 @@
     --access-error: #a12325;
     place-items: stretch;
     overflow: hidden auto;
+    overscroll-behavior-y: contain;
     scrollbar-width: none;
   }
   [data-theme='dark'] .auth-shell {

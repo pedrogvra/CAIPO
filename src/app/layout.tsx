@@ -15,7 +15,12 @@ export const metadata: Metadata = {
   title: 'CAIPO – Plataforma Inteligente de Estudos',
   description: 'Caipo: Seu amigo nas horas de estudo!',
   icons: {
-    icon: '/favicon.ico',
+    icon: [
+      { url: '/auth/mascot.svg', type: 'image/svg+xml' },
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
+    ],
+    apple: '/apple-touch-icon.png',
   },
 };
 

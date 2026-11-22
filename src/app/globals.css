@@ -689,3 +689,18 @@ input, button, select, textarea {
   }
   .configuracoes-card > h1 { font-size: clamp(26px, 7vw, 32px) !important; }
 }
+
+@media (max-width: 1023px), (max-aspect-ratio: 6/5) {
+  html:has(.auth-shell),
+  body:has(.auth-shell) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-main:has(.auth-shell) {
+    height: 100dvh !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+}

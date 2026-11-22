@@ -20,7 +20,7 @@ class StorageError extends Error {constructor(public code:string){super(code);}}
 const source=ts.transpileModule(readFileSync('src/app/api/caipo/acompanhamento/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 function fixture(data=today){
   const state={today:data,auth:true,onboarding:true,configured:true,planOwner:USER,sessionOwner:PLAN,configOwner:USER,hasPlan:true,error:'',rpcOwner:USER,
-    records:[] as RegistroAcompanhamento[],progress:[] as unknown[],historico:[] as unknown[],calls:[] as {table:string;params:Record<string,string|number>;body?:Record<string,unknown>}[]};
+    records:[] as RegistroAcompanhamento[],progress:[] as unknown[],historico:[] as unknown[],pomodoros:[{usuario_id:USER,id:SID,created_at:'2026-10-20T10:00:00.000Z',status:'concluida'}] as unknown[],calls:[] as {table:string;params:Record<string,string|number>;body?:Record<string,unknown>}[]};
   const route={} as Record<'GET'|'POST',(req:NextRequest)=>Promise<NextResponse>>;
   const report=(params:Record<string,unknown>)=>({id:REPORT,usuario_id:state.rpcOwner,tipo:params.p_tipo,periodo:params.p_periodo,respostas:params.p_respostas,
     sugestoes:params.p_sugestoes,resumo:params.p_resumo,decisoes:{},criado_em:'2026-10-31T10:00:00.000Z',atualizado_em:'2026-10-31T10:00:00.000Z'}) as RegistroAcompanhamento;
@@ -41,6 +41,7 @@ function fixture(data=today){
       if(table==='cronograma_progresso')return params.offset?[]:state.progress;
       if(table==='pomodoro_config')return [{...config.CONFIG_POMODORO_PADRAO,usuario_id:state.configOwner}];
       if(table==='historico_diario')return state.historico;
+      if(table==='pomodoro_sessoes')return state.pomodoros;
       if(table==='caipo_acompanhamentos')return params.id?state.records.filter(r=>`eq.${r.id}`===params.id):state.records.filter(r=>r.periodo===(r.tipo==='semanal'?periodos.janelaAcompanhamento(state.today).semana:state.today));
       if(table==='rpc/caipo_salvar_acompanhamento'){
         const existing=state.records.find(r=>r.tipo===body!.p_tipo&&r.periodo===body!.p_periodo);
@@ -89,9 +90,27 @@ test('GET só confirma Pomodoro concluído da conta autenticada no dia local',as
   const r=await call('GET');
   assert.equal(r.status,200);
   assert.equal(r.data.concluiuPomodoroHoje,true);
-  assert.deepEqual({...state.calls.filter(c=>c.table==='historico_diario').at(-1)?.params},{
+  assert.deepEqual({...state.calls.find(c=>c.table==='historico_diario'&&c.params.data===`eq.${today}`)?.params},{
     select:'usuario_id,data,sessoes_concluidas', usuario_id:`eq.${USER}`, data:`eq.${today}`, sessoes_concluidas:'gt.0',limit:1,
   });
+});
+test('conta sem sessão concluída não recebe nem pode responder à revisão semanal',async()=>{
+  const {state,call}=fixture();state.pomodoros=[];
+  const get=await call('GET');assert.equal(get.status,200);assert.equal(get.data.semanal.disponivel,false);
+  const answers=Object.fromEntries(get.data.perguntas.semanal.map((q:{id:string;opcoes:{id:string}[]})=>[q.id,q.opcoes[0].id]));
+  const result=await call('POST',{acao:'responder',tipo:'semanal',respostas:answers,time_zone:zone});
+  assert.equal(result.status,409);assert.match(result.data.error,/após uma semana/);
+  assert.equal(state.records.length,0);
+});
+test('revisão semanal só libera ao completar sete dias da primeira sessão concluída',async()=>{
+  const {state,call}=fixture();
+  state.pomodoros=[{usuario_id:USER,id:SID,created_at:'2026-10-25T10:00:00.000Z',status:'concluida'}];
+  const get=await call('GET');assert.equal(get.data.semanal.disponivel,false);
+  const answers=Object.fromEntries(get.data.perguntas.semanal.map((q:{id:string;opcoes:{id:string}[]})=>[q.id,q.opcoes[0].id]));
+  assert.equal((await call('POST',{acao:'responder',tipo:'semanal',respostas:answers,time_zone:zone})).status,409);
+  state.pomodoros=[{usuario_id:USER,id:SID,created_at:'2026-10-24T10:00:00.000Z',status:'concluida'}];
+  assert.equal((await call('GET')).data.semanal.disponivel,true);
+  assert.equal((await call('POST',{acao:'responder',tipo:'semanal',respostas:answers,time_zone:zone})).status,200);
 });
 test('enviar respostas calcula propostas mas nunca as aplica automaticamente',async()=>{
   const {state,call}=fixture();const r=await call('POST');assert.equal(r.status,200);assert.ok(r.data.registro.sugestoes.length>0);

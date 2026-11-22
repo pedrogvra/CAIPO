@@ -38,7 +38,7 @@ export function CaipoWink({ curious }: { curious: boolean }) {
           </g>
         </g>
       </g>
-      <path d={art.tutorialBeak} fill="#f8ff87" />
+      <path d={art.tutorialBeak} fill="#ffde68" />
     </>
   );
 }

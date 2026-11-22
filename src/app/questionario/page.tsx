@@ -412,11 +412,21 @@ export default function QuestionarioPage() {
   return (
     <FirstAccessContent title="Questionário inicial" stage={stage}>
       <div className="first-access-card first-access-card--question" aria-busy={saving}>
+        <div
+          className="first-access-progress"
+          role="progressbar"
+          aria-label="Progresso do questionário"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progresso}
+          aria-valuetext={`${progresso}% concluído`}
+        >
+          <span style={{ width: `${progresso}%` }} />
+        </div>
         <Image className="first-access-mascot" src="/auth/questionnaire-caipo.svg" alt="" width={164.034} height={186.472} loading="eager" />
         <div className="first-access-body">
           <p className="first-access-kicker">{stage}</p>
           <h2 key={conversation.mensagem} id="first-access-question" className="first-access-question caipo-content-in">{conversation.mensagem}</h2>
-          <span className="sr-only" role="progressbar" aria-label="Progresso do questionário" aria-valuenow={progresso} />
 
           {hasOptions && conversation.opcoes && (
             <div className="first-access-choices" role={isSingle ? 'radiogroup' : 'group'} aria-labelledby="first-access-question">
@@ -472,9 +482,14 @@ export default function QuestionarioPage() {
           {apiError && <p className="first-access-error" role="alert">{apiError}</p>}
 
           <div className="first-access-actions">
+            {canGoBack && (
+              <button type="button" className="first-access-link first-access-link--previous" onClick={handleVoltarPergunta} disabled={saving}>
+                Voltar à pergunta anterior
+              </button>
+            )}
             <button
               type="button"
-              className="first-access-action"
+              className="first-access-action first-access-action--next"
               onClick={() => {
                 if (feedbackPending) router.push('/feedback');
                 else void handleResponder();
@@ -484,13 +499,8 @@ export default function QuestionarioPage() {
               {saving ? 'Salvando...' : feedbackPending || lastQuestion ? 'Ver meu perfil' : 'Próxima'}
             </button>
             {!feedbackPending && (
-              <button type="button" className="first-access-link" onClick={handleSalvarDepois} disabled={saving}>
+              <button type="button" className="first-access-link first-access-link--save" onClick={handleSalvarDepois} disabled={saving}>
                 Salvar e sair
-              </button>
-            )}
-            {canGoBack && (
-              <button type="button" className="first-access-link first-access-link--previous" onClick={handleVoltarPergunta} disabled={saving}>
-                Voltar à pergunta anterior
               </button>
             )}
           </div>

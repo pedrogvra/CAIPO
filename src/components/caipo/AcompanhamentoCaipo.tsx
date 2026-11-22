@@ -78,7 +78,9 @@ function SessaoAcompanhamento({ usuarioId, ativo, children }: { usuarioId: strin
       if (!response.ok || !painelValido(data, usuarioId)) throw new Error('Não foi possível carregar os acompanhamentos.');
       if (!pedido.signal.aborted && versao === geracao.current) {
         if(ultimaData.current&&ultimaData.current!==data.hoje){setRespostas({});setPasso(0);setConfirmacao('');setErroModal('Um novo dia começou. Considere seu planejamento de hoje ao responder.');setTipo(atual => atual === 'semanal' && !data.semanal.disponivel ? null : atual);}
-        setConvite(atual => atual && (data.registros[atual] || (atual === 'diario' && data.concluiuPomodoroHoje !== true)) ? null : atual);
+        setConvite(atual => atual && (data.registros[atual]
+          || (atual === 'diario' && data.concluiuPomodoroHoje !== true)
+          || (atual === 'semanal' && !data.semanal.disponivel)) ? null : atual);
         ultimaData.current=data.hoje;setPainel(data);
       }
     } catch {
@@ -199,6 +201,7 @@ function SessaoAcompanhamento({ usuarioId, ativo, children }: { usuarioId: strin
     const solicitado = TIPOS.find(item => item === pedido);
     if (url.pathname !== '/frequencia' || !solicitado) return;
     if (solicitado === 'diario' && painel.concluiuPomodoroHoje !== true && !painel.registros.diario) return;
+    if (solicitado === 'semanal' && !painel.semanal.disponivel && !painel.registros.semanal) return;
     const timer = window.setTimeout(() => {
       url.searchParams.delete('acompanhamento');
       window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);

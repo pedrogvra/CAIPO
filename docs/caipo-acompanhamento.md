@@ -4,7 +4,7 @@ Os questionários são oferecidos por convites discretos nas páginas autenticad
 
 - Rotina diária: 3 perguntas fechadas, uma resposta por dia local.
 - Feedback diário: 5 perguntas fechadas, uma resposta por dia local.
-- Feedback semanal: 7 perguntas fechadas. Um novo período abre no sábado e continua disponível até a sexta-feira seguinte. De segunda a sexta, as perguntas se referem à semana anterior, com o intervalo de datas explícito. Uma resposta no fim de semana vale para esse mesmo período nos dias úteis; não há avaliações duplicadas nem uma fila de semanas antigas.
+- Feedback semanal: 7 perguntas fechadas, liberadas após sete dias da primeira sessão Pomodoro concluída. Um novo período abre no sábado e continua disponível até a sexta-feira seguinte. De segunda a sexta, as perguntas se referem à semana anterior, com o intervalo de datas explícito. Uma resposta no fim de semana vale para esse mesmo período nos dias úteis; não há avaliações duplicadas nem uma fila de semanas antigas.
 
 Cada uma das 15 perguntas tem quatro formulações com opções fechadas equivalentes. Rotina e diário alternam por dia; semanal por semana, conservando a versão entre sábado e domingo. Recarregar a página não troca o formulário. Os identificadores semânticos permanecem estáveis: variar o texto não altera o significado de uma escolha nem sua recomendação.
 
@@ -13,7 +13,7 @@ Cada uma das 15 perguntas tem quatro formulações com opções fechadas equival
 O controlador global possui um único modal, aberto quando o usuário aceita um convite ou escolhe um questionário em **Ver meu feedback**. O convite não abre o formulário sozinho: pergunta se a pessoa quer responder e oferece **Responder** e **Agora não**.
 
 - Rotina e feedback diário recebem convites automáticos em três dias variados por semana, com distribuição espaçada e estável por conta. Atualizar a página não sorteia novamente. Os formulários continuam disponíveis manualmente todos os dias.
-- Ao entrar no app: aguarda oito segundos e prioriza o semanal pendente quando seu lembrete está liberado. Nos dias selecionados, pode oferecer a rotina ou, a partir das 18h, o diário.
+- Ao entrar no app: aguarda oito segundos e prioriza o semanal pendente quando seu lembrete está liberado e já se passaram sete dias da primeira sessão Pomodoro concluída. Nos dias selecionados, pode oferecer a rotina ou, a partir das 18h, o diário.
 - Ao concluir naturalmente um foco ou chegar às 18h em um dia selecionado: pode oferecer o diário ainda não respondido. Pausar, encerrar, reiniciar ou terminar um descanso não conta como conclusão de foco.
 - **Agora não no diário:** encerra aquele convite, sem cobrar a resposta do dia perdido depois.
 - **Agora não no semanal:** adia o lembrete por pelo menos dois dias locais. O mesmo período pendente pode voltar em outro dia, inclusive de segunda a sexta, até ser respondido. Não repete no dia do adiamento. Apresentar e ignorar o convite também agenda esse intervalo.

@@ -18,6 +18,27 @@ const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f\d]{8}-(?:[a-f\d]
 const hora=(v:unknown):v is string=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
 const error=(message:string,status:number)=>Object.assign(new Error(message),{status});
+const SEMANA_MS=7*24*60*60*1000;
+
+function primeiraSessaoConcluida(rows:unknown,userId:string):number|null{
+  if(rows===null)return null;
+  if(!Array.isArray(rows)||rows.length>1)throw new Error('Invalid completed sessions');
+  if(!rows.length)return null;
+  const row=rows[0];
+  if(!record(row)||row.usuario_id!==userId||!uuid(row.id)||typeof row.created_at!=='string')throw new Error('Invalid completed session');
+  const timestamp=/(Z|[+-]\d{2}(?::?\d{2})?)$/i.test(row.created_at)?row.created_at:`${row.created_at}Z`;
+  const instante=new Date(timestamp).getTime();
+  if(!Number.isFinite(instante))throw new Error('Invalid completed session date');
+  return instante;
+}
+
+function consultaPrimeiraSessao(request:Storage,userId:string){
+  return request('pomodoro_sessoes',{select:'id,usuario_id,created_at',usuario_id:`eq.${userId}`,status:'eq.concluida',order:'created_at.asc',limit:1});
+}
+
+function umaSemanaDesdePrimeiroEstudo(primeiraSessao:number|null):boolean{
+  return primeiraSessao!==null&&new Date().getTime()-primeiraSessao>=SEMANA_MS;
+}
 
 function relerRegistro(value:unknown,userId:string):RegistroAcompanhamento {
   if(!record(value)||!uuid(value.id)||value.usuario_id!==userId||!tipos.includes(value.tipo as TipoAcompanhamento)
@@ -102,21 +123,24 @@ function fuso(value:unknown):string {
 export async function GET(req:NextRequest){return executar(req,false,async(userId,request)=>{
   const zone=fuso(new URL(req.url).searchParams.get('time_zone'));
   const ctx=await contexto(request,userId,zone);
-  const [rows, historicoHoje] = await Promise.all([
+  const [rows, historicoHoje, sessoesConcluidas] = await Promise.all([
     request('caipo_acompanhamentos',{select:'*',usuario_id:`eq.${userId}`,or:`(and(tipo.in.(rotina,diario),periodo.eq.${ctx.hoje}),and(tipo.eq.semanal,periodo.eq.${ctx.semana}))`,limit:3}),
     request('historico_diario', {
       select: 'usuario_id,data,sessoes_concluidas', usuario_id: `eq.${userId}`,
       data: `eq.${ctx.hoje}`, sessoes_concluidas: 'gt.0', limit: 1,
     }).catch(() => null),
+    consultaPrimeiraSessao(request,userId).catch(() => null),
   ]);
   const concluiuPomodoroHoje = Array.isArray(historicoHoje) && historicoHoje.some(row =>
     record(row) && row.usuario_id === userId && row.data === ctx.hoje
     && typeof row.sessoes_concluidas === 'number' && row.sessoes_concluidas > 0);
+  const primeiraSessao=primeiraSessaoConcluida(sessoesConcluidas,userId);
   if(!Array.isArray(rows)||rows.length>3)throw new Error('Invalid reports');
   const registros:Partial<Record<TipoAcompanhamento,RegistroAcompanhamento>>={};
   for(const row of rows){const r=relerRegistro(row,userId);if(r.periodo!==(r.tipo==='semanal'?ctx.semana:ctx.hoje)||registros[r.tipo])throw new Error('Invalid period');registros[r.tipo]=r;}
   const janela=janelaAcompanhamento(ctx.hoje);
-  return reply({hoje:ctx.hoje,semana:ctx.semana,concluiuPomodoroHoje,semanal:{disponivel:janela.semanalDisponivel,atrasado:janela.semanalAtrasado,inicio:janela.inicio,fim:janela.fim},perguntas:Object.fromEntries(tipos.map(tipo=>[tipo,obterPerguntas(tipo,ctx)])),registros});
+  const semanalDisponivel=janela.semanalDisponivel&&(umaSemanaDesdePrimeiroEstudo(primeiraSessao)||Boolean(registros.semanal));
+  return reply({hoje:ctx.hoje,semana:ctx.semana,concluiuPomodoroHoje,semanal:{disponivel:semanalDisponivel,atrasado:janela.semanalAtrasado,inicio:janela.inicio,fim:janela.fim},perguntas:Object.fromEntries(tipos.map(tipo=>[tipo,obterPerguntas(tipo,ctx)])),registros});
 });}
 
 export async function POST(req:NextRequest){return executar(req,true,async(userId,request)=>{
@@ -152,6 +176,14 @@ export async function POST(req:NextRequest){return executar(req,true,async(userI
     if(r.periodo!==(tipo==='semanal'?ctx.semana:ctx.hoje))throw error('Este acompanhamento é de outro período. Responda ao questionário atual.',409);
   }else throw error('Ação inválida.',400);
   if(tipo==='semanal'&&!janelaAcompanhamento(ctx.hoje).semanalDisponivel)throw error('O período do feedback semanal mudou. Reabra o acompanhamento antes de responder.',409);
+  if(tipo==='semanal'&&body.acao==='responder'){
+    const primeiraSessao=primeiraSessaoConcluida(await consultaPrimeiraSessao(request,userId),userId);
+    if(!umaSemanaDesdePrimeiroEstudo(primeiraSessao)){
+      const saved=await request('caipo_acompanhamentos',{select:'id,usuario_id',usuario_id:`eq.${userId}`,tipo:'eq.semanal',periodo:`eq.${ctx.semana}`,limit:1});
+      const existeRegistro=Array.isArray(saved)&&saved.some(row=>record(row)&&row.usuario_id===userId&&uuid(row.id));
+      if(!existeRegistro)throw error('A revisão semanal fica disponível após uma semana da primeira sessão de estudo.',409);
+    }
+  }
   const resultado=avaliarAcompanhamento(tipo,respostas,ctx);
   const saved=await request('rpc/caipo_salvar_acompanhamento',{}, {p_usuario_id:userId,p_tipo:tipo,p_periodo:tipo==='semanal'?ctx.semana:ctx.hoje,p_respostas:respostas,p_sugestoes:resultado.sugestoes,p_resumo:resultado.resumo,p_time_zone:zone,p_atualizar:body.acao==='recalcular'});
   return reply({registro:relerRegistro(saved,userId)});
