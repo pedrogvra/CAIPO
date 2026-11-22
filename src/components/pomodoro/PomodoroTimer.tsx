@@ -1,22 +1,27 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
-import type { CSSProperties } from 'react';
+import { programarAvisoFoco } from '@/lib/push-client';
+
+import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
+import { v4 as uuid } from 'uuid';
+import { SkeletonPagina, Spinner } from '@/components/layout/Carregamento';
+import { useTutorialCaipo } from '@/components/tutorial/TutorialCaipoProvider';
+import { cronogramaDiaTutorial } from '@/lib/tutorial-exemplos';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
-import HeaderUsuario from '@/components/layout/HeaderUsuario';
 import Image from 'next/image';
-import caipoBoneco from '../../../assets/Caipo boneco.svg';
-import touchIcon from '../../../assets/icons/toque.svg';
-import pauseIcon from '../../../assets/icons/pausa.svg';
-import resetIcon from '../../../assets/icons/vire-a-esquerda.svg';
-import cerebroIcon from '../../../assets/icons/cerebro.svg';
-import mugIcon from '../../../assets/icons/mug-hot-alt.svg';
-import sofaIcon from '../../../assets/icons/sofa.svg';
-import anguloDireitoIcon from '../../../assets/icons/angulo-direito.svg';
 import { usePomodoro } from '@/hooks/usePomodoro';
 import type { PomodoroEstado } from '@/types/pomodoro';
 import { usePomodoroFocus } from '@/contexts/PomodoroFocusContext';
+import { useNotificacao } from '@/contexts/NotificacaoContext';
+import PainelDialogo from '@/components/conta/PainelDialogo';
+import painelStyles from '@/components/conta/PainelDialogo.module.css';
+import CronogramaDoDia from '@/components/pomodoro/CronogramaDoDia';
+import styles from './PomodoroSchedule.module.css';
+import dialogStyles from '@/components/cronograma/StudyDialog.module.css';
+import { useDataLocal } from '@/hooks/useDataLocal';
+import { CONFIG_POMODORO_PADRAO,duracaoSessaoCronograma,limitarTempo,LIMITES_POMODORO,normalizarConfig,type CampoPomodoro } from '@/lib/pomodoro-config';
+import { atualizarEstudo,chaveEstudo,dataLocalIso,type CronogramaDia,type ItemEstudoDia,type StatusEstudo } from '@/lib/cronograma-acompanhamento';
 
 type ChecklistItem = { id: string; texto: string; checked: boolean };
 
@@ -34,64 +39,153 @@ const MENSAGENS_MOTIVACIONAIS = [
   'Você é capaz! Mantenha o ritmo.',
 ];
 
-const MOTIVOS_PAUSA = [
-  'Resolvi algo importante',
-  'Fui interrompido',
-  'Perdi o foco',
-  'Outro motivo',
-];
-
 type Modo = 'focus' | 'pausa_curta' | 'pausa_longa';
 
-const SOMBRA_CARD = '6px 6px 10.6px rgba(0, 0, 0, 0.25)';
-const SOMBRA_BOTAO = '0 10px 18px rgba(9, 21, 65, 0.18)';
-const COR_BOTAO_ATIVO = '#D9EAFB';
-const COR_BOTAO_PRESSIONADO = '#B6D7F8';
-const FILTRO_BRANCO = 'brightness(0) invert(1)';
-const FILTRO_AZUL_ESCURO = 'brightness(0) saturate(100%) invert(15%) sepia(30%) saturate(240%) hue-rotate(190deg) brightness(100%) contrast(110%)';
-const RAIO_CIRCULO = 128;
-const CIRCUNFERENCIA = 2 * Math.PI * RAIO_CIRCULO;
-const MINUTOS_MINIMOS_FOCO = 10;
-const MINUTOS_MINIMOS_PAUSA_CURTA = 5;
-const MINUTOS_MINIMOS_PAUSA_LONGA = 10;
+async function salvarRegistroPomodoro(
+  usuarioId: string,
+  sessao: { materia_nome: string | null; duracao_planejada: number; duracao_real: number; status: 'concluida' | 'interrompida'; motivo_pausa?: string },
+) {
+  const body = JSON.stringify({
+    ...sessao,
+    sessao_id: uuid(),
+    usuario_id: usuarioId,
+    time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const controller = new AbortController();
+    const limite = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const response = await fetch('/api/pomodoro/sessao', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        signal: controller.signal,
+      });
+      if (response.status >= 500) continue;
+      if (!response.ok) break;
+      const data = await response.json() as { sessao?: { id?: string } } | null;
+      if (data?.sessao?.id) return;
+    } catch {
+      // A lost response can be retried safely with the same session ID.
+    } finally {
+      clearTimeout(limite);
+    }
+  }
+  throw new Error('Não foi possível salvar a sessão.');
+}
 
-const corDoAnel = (progresso: number) => {
-  if (progresso >= 100) return '#5CCB73';
-  if (progresso >= 60) return '#4DA3FF';
-  return '#2C6BD6';
-};
+const SOMBRA_CARD = '6px 6px 10.6px rgba(0, 0, 0, 0.25)';
+const MODOS: Record<Modo, string> = { focus: 'Foco', pausa_curta: 'Pausa curta', pausa_longa: 'Pausa longa' };
+const CAMPOS_TEMPO: Array<{ campo: CampoPomodoro; label: string }> = [
+  { campo: 'tempo_foco', label: 'Foco' },
+  { campo: 'tempo_pausa_curta', label: 'Pausa curta' },
+  { campo: 'tempo_pausa_longa', label: 'Pausa longa' },
+];
+const legendaSessao = (item: ItemEstudoDia) => item.tipo === 'revisao' ? 'Revisão' : 'Sessão de estudo';
+const MENSAGEM_TEMPOS_BLOQUEADOS = 'Encerre ou conclua a sessão para ajustar os tempos.';
+const idCampoTempo = (campo: CampoPomodoro) => 'pomodoro-ajustes-' + campo;
+
+function erroDeDuracao(campo: CampoPomodoro, valor: string | number) {
+  if (valor === '') return 'Informe a duração em minutos.';
+  const minutos = Number(valor);
+  if (!Number.isInteger(minutos)) return 'Use um número inteiro de minutos.';
+  const { min, max } = LIMITES_POMODORO[campo];
+  return minutos < min || minutos > max ? `Informe de ${min} a ${max} minutos.` : '';
+}
+
+function AnelPomodoro({ restante, ciclo }: { restante: number; ciclo: string }) {
+  return (
+    <svg className={styles.ring} viewBox="0 0 140 140" aria-hidden="true">
+      <circle className={styles.ringTrack} cx="70" cy="70" r="64" />
+      <circle key={ciclo} className={styles.ringProgress} cx="70" cy="70" r="64" pathLength="100"
+        strokeDasharray="100" strokeDashoffset={100 - restante} visibility={restante > 0 ? undefined : 'hidden'} />
+    </svg>
+  );
+}
+
+function PomodoroDialog({ id, titulo, children, onClose }: { id: string; titulo: string; children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (ref.current && !ref.current.open) ref.current.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} className={dialogStyles.dialog} aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose(); }}>
+      <header className={dialogStyles.heading}>
+        <h2 id={id}>{titulo}</h2>
+        <button type="button" className={dialogStyles.close} onClick={onClose} aria-label="Fechar" />
+      </header>
+      {children}
+    </dialog>
+  );
+}
 
 export default function PomodoroTimer() {
   const router = useRouter();
   const pathname = usePathname();
   const { usuario, loading, questionarioStatus, refreshQuestionario } = useAuth();
-  const { registerFocusGuard } = usePomodoroFocus();
-  const [config, setConfig] = useState({
-    tempo_foco: 25,
-    tempo_pausa_curta: 5,
-    tempo_pausa_longa: 15,
-    sessoes_antes_pausa_longa: 4,
-  });
+  const passoTutorial = useTutorialCaipo()?.demonstracao;
+  const demonstracao = pathname === '/pomodoro' && Boolean(passoTutorial);
+  const { registerFocusGuard, requestNavigation } = usePomodoroFocus();
+  const { notificarSucesso, notificarErro } = useNotificacao();
+  const [config, setConfig] = useState(CONFIG_POMODORO_PADRAO);
+  const configPendenteRef=useRef<ReturnType<typeof normalizarConfig>|null>(null);
+  const cicloAtivoRef=useRef(false);
   const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>(CHECKLIST_INICIAL);
   const [mostraChecklist, setMostraChecklist] = useState(false);
-  const [mostraMotivo, setMostraMotivo] = useState(false);
   const [mostraFinalizar, setMostraFinalizar] = useState(false);
   const [mostraAvisoFoco, setMostraAvisoFoco] = useState(false);
   const [mostraFimDescanso, setMostraFimDescanso] = useState(false);
   const [modoPendente, setModoPendente] = useState<Modo | null>(null);
   const [mensagemCaipo, setMensagemCaipo] = useState<string | undefined>();
   const [materiaNome, setMateriaNome] = useState('');
+  const [mostraCronograma,setMostraCronograma]=useState(false);
+  const [sessaoEscolhida,setSessaoEscolhida]=useState<ItemEstudoDia|null>(null);
+  const [rascunhosTempo, setRascunhosTempo] = useState<Partial<Record<CampoPomodoro, string>>>({});
+  const dataLocal = useDataLocal();
+  const hoje = dataLocal ? dataLocalIso(dataLocal) : null;
+  const [planoDia, setPlanoDia] = useState<CronogramaDia | null>(null);
+  const [diaConsultado, setDiaConsultado] = useState<string | null>(null);
+  const consultaDia = hoje && usuario?.id ? `${usuario.id}:${hoje}` : null;
+  const tempoFocoEfetivo=sessaoEscolhida?duracaoSessaoCronograma(sessaoEscolhida):config.tempo_foco;
+  const [mensagemCronograma,setMensagemCronograma]=useState('');
+  const [dataCronograma,setDataCronograma]=useState<string|undefined>();
+  const [iniciandoFoco,setIniciandoFoco]=useState(false);
+  const sessaoEscolhidaRef=useRef<ItemEstudoDia|null>(null);
+  const usuarioFocoRef=useRef<string|null>(null);
+  const filaStatusRef=useRef<Promise<void>>(Promise.resolve());
+  const [revisaoCronograma,setRevisaoCronograma]=useState(0);
+  const sincronizarEstudo=useCallback((item:ItemEstudoDia,status:StatusEstudo)=>{
+    // Serialize pause/resume/end writes so a slow pause cannot overwrite a later resume.
+    const salvar=filaStatusRef.current.catch(()=>{}).then(()=>atualizarEstudo(item,status));
+    filaStatusRef.current=salvar;
+    return salvar.then(()=>{
+      const atual=sessaoEscolhidaRef.current;
+      if(atual&&chaveEstudo(atual)===chaveEstudo(item)){
+        const atualizada={...atual,status};sessaoEscolhidaRef.current=atualizada;setSessaoEscolhida(atualizada);
+        setRevisaoCronograma(value=>value+1);
+      }
+    });
+  },[]);
+  const iniciandoFocoRef=useRef(false);
+  const inicioFocoGeracaoRef=useRef(0);
+  const invalidarInicioFoco=useCallback(()=>{
+    inicioFocoGeracaoRef.current++;
+    iniciandoFocoRef.current=false;
+  },[]);
+  const cancelarInicioFoco=useCallback(()=>{
+    invalidarInicioFoco();
+    setIniciandoFoco(false);
+  },[invalidarInicioFoco]);
   const [materias, setMaterias] = useState<Array<{ id: string; nome: string }>>([]);
   const [painelAberto, setPainelAberto] = useState(false);
-  const [materiaAberto, setMateriaAberto] = useState(false);
+  const [salvandoTempos, setSalvandoTempos] = useState(false);
+  const [erroTempos, setErroTempos] = useState('');
+  const [validarTempos, setValidarTempos] = useState(false);
+  const salvandoTemposRef = useRef(false);
   const [modoAtivo, setModoAtivo] = useState<Modo>('focus');
-  const [isCompact, setIsCompact] = useState(false);
-  const [pressionado, setPressionado] = useState<null | 'play' | 'pausa' | 'reset'>(null);
   const [popupPosition, setPopupPosition] = useState<{ left: number; top: number } | null>(null);
   const [popupArrastando, setPopupArrastando] = useState(false);
 
-  const painelRef = useRef<HTMLDivElement | null>(null);
-  const materiaRef = useRef<HTMLDivElement | null>(null);
   const popupRef = useRef<HTMLButtonElement | null>(null);
   const popupDragRef = useRef<{
     pointerId: number;
@@ -112,98 +206,89 @@ export default function PomodoroTimer() {
   }, [usuario, loading, pathname, router]);
 
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 819px)');
-    const atualizar = () => setIsCompact(mq.matches);
-    atualizar();
-    mq.addEventListener('change', atualizar);
-    return () => mq.removeEventListener('change', atualizar);
-  }, []);
-
-  useEffect(() => {
-    const soltar = () => setPressionado(null);
-    window.addEventListener('pointerup', soltar);
-    window.addEventListener('pointercancel', soltar);
-    return () => {
-      window.removeEventListener('pointerup', soltar);
-      window.removeEventListener('pointercancel', soltar);
-    };
-  }, []);
-
-  useEffect(() => {
-    const handlePointerDown = (event: MouseEvent) => {
-      const alvo = event.target as Node;
-      if (painelRef.current && !painelRef.current.contains(alvo)) setPainelAberto(false);
-      if (materiaRef.current && !materiaRef.current.contains(alvo)) setMateriaAberto(false);
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    return () => document.removeEventListener('mousedown', handlePointerDown);
-  }, []);
-
-  useEffect(() => {
-    if (pathname !== '/pomodoro' || !usuario || questionarioStatus !== 'concluido') return;
+    if (pathname !== '/pomodoro' || !usuario || questionarioStatus !== 'concluido' || demonstracao) return;
     fetch('/api/cronograma').then((r) => r.json()).then((d) => {
       if (d.cronograma) {
         const sessoes = Array.isArray(d.cronograma?.sessoes)
-          ? (d.cronograma.sessoes as Array<{ materia?: string | null }>)
+          ? (d.cronograma.sessoes as Array<{ materia?: string | null; tipo?: string | null }>)
           : [];
         const nomesMaterias = sessoes
+          .filter((s) => s.tipo == null || s.tipo === 'estudo' || s.tipo === 'revisao')
           .map((s) => s.materia)
           .filter((nome: unknown): nome is string => typeof nome === 'string' && nome.trim().length > 0);
         setMaterias(Array.from(new Set(nomesMaterias)).map((nome) => ({ id: nome, nome })));
       }
-    });
-    fetch('/api/pomodoro/config').then((r) => r.json()).then((d) => {
-      if (d.config) {
-        setConfig({
-          ...d.config,
-          tempo_foco: Math.max(MINUTOS_MINIMOS_FOCO, Number(d.config.tempo_foco) || MINUTOS_MINIMOS_FOCO),
-          tempo_pausa_curta: Math.max(MINUTOS_MINIMOS_PAUSA_CURTA, Number(d.config.tempo_pausa_curta) || MINUTOS_MINIMOS_PAUSA_CURTA),
-          tempo_pausa_longa: Math.max(MINUTOS_MINIMOS_PAUSA_LONGA, Number(d.config.tempo_pausa_longa) || MINUTOS_MINIMOS_PAUSA_LONGA),
-        });
-      }
-    });
-  }, [pathname, usuario, questionarioStatus]);
+    }).catch(() => setMaterias([]));
+  }, [pathname, usuario, questionarioStatus, demonstracao]);
 
   const handleSessaoConcluida = async (duracao: number) => {
-    await fetch('/api/pomodoro/sessao', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const usuarioFoco=usuarioFocoRef.current;
+    if(!usuarioFoco||usuarioFoco!==usuario?.id)return;
+    usuarioFocoRef.current=null;
+    // This callback belongs only to a naturally completed focus, never to a
+    // cancelled session or a finished break. The hook guards repeated effects.
+    const vinculada=sessaoEscolhidaRef.current;
+    try {
+      await salvarRegistroPomodoro(usuarioFoco, {
         materia_nome: materiaNome || null,
-        duracao_planejada: config.tempo_foco,
+        duracao_planejada: tempoFocoEfetivo,
         duracao_real: duracao,
         status: 'concluida',
-        time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      }),
-    });
-    if (mensagemTimerRef.current) clearTimeout(mensagemTimerRef.current);
-    setMensagemCaipo('Parabéns! Sessão concluída! Você está construindo um hábito incrível!');
-    mensagemTimerRef.current = setTimeout(() => setMensagemCaipo(undefined), 4000);
+      });
+      window.dispatchEvent(new CustomEvent('caipo:foco-registrado', { detail: { usuarioId: usuarioFoco } }));
+      notificarSucesso('Sessão de estudo concluída com sucesso!');
+      if(vinculada){
+        try {
+          await sincronizarEstudo(vinculada,'concluido');
+          setMensagemCronograma(`Pomodoro de ${vinculada.materia} registrado! Esta sessão foi concluída automaticamente. Aproveite o descanso antes do próximo estudo.`);
+        } catch {
+          setMensagemCronograma('O Pomodoro foi salvo, mas não foi possível sincronizar a conclusão do cronograma. Verifique sua conexão.');
+          notificarErro('Não foi possível sincronizar a conclusão do cronograma.');
+        }
+        if(pathname==='/pomodoro'){
+          setDataCronograma(vinculada.data_agendada??vinculada.data_original);
+          setMostraCronograma(true);
+        }
+      }
+    } catch {
+      notificarErro('A sessão terminou, mas não foi possível salvar seu registro.');
+    }
   };
 
   const handleSessaoInterrompida = async (duracao: number, motivo: string) => {
-    await fetch('/api/pomodoro/sessao', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    cancelarInicioFoco();
+    if (!usuario) return;
+    const vinculada=sessaoEscolhidaRef.current;
+    const progresso=vinculada?sincronizarEstudo(vinculada,'pendente').then(()=>true,()=>false):Promise.resolve(true);
+    try {
+      await salvarRegistroPomodoro(usuario.id, {
         materia_nome: materiaNome || null,
-        duracao_planejada: config.tempo_foco,
+        duracao_planejada: tempoFocoEfetivo,
         duracao_real: duracao,
         status: 'interrompida',
         motivo_pausa: motivo,
-      }),
-    });
+      });
+      notificarSucesso('Sessão encerrada e registrada com sucesso!');
+    } catch {
+      notificarErro('Não foi possível salvar o registro desta sessão.');
+    }
+    if(!await progresso)notificarErro('Não foi possível atualizar o cronograma após encerrar a sessão.');
   };
 
   const handlePausaConcluida = useCallback(() => {
-    if (pathname === '/pomodoro') return true;
     setModoAtivo('focus');
+    if (pathname === '/pomodoro') {
+      setDataCronograma(undefined);
+      setMensagemCronograma('Descanso concluído! Escolha a próxima sessão de estudo.');
+      setMostraCronograma(true);
+      return false;
+    }
     setMostraFimDescanso(true);
     return false;
   }, [pathname]);
 
   const pomodoro = usePomodoro({
-    tempoFoco: config.tempo_foco,
+    tempoFoco: tempoFocoEfetivo,
     tempoPausaCurta: config.tempo_pausa_curta,
     tempoPausaLonga: config.tempo_pausa_longa,
     sessoesAntesPausaLonga: config.sessoes_antes_pausa_longa,
@@ -212,7 +297,141 @@ export default function PomodoroTimer() {
     onPausaConcluida: handlePausaConcluida,
   });
   const { estado: pomodoroEstado, iniciado: pomodoroIniciado } = pomodoro;
+  const ultimoAvisoFoco = useRef<{ usuario: string; fim: number | null; revisao: number } | null>(null);
+  useEffect(() => {
+    const conta = usuario?.id;
+    if (!conta) return;
+    const fim = pomodoro.focoTerminaEm;
+    const anterior = ultimoAvisoFoco.current;
+    const agora = Date.now();
+    if (anterior?.usuario === conta && anterior.fim === fim) return;
+    const revisao = Math.max(agora, (anterior?.revisao ?? 0) + 1);
+    ultimoAvisoFoco.current = { usuario: conta, fim, revisao };
+    // Leave a naturally completed alert for the worker, even after navigation.
+    if (fim !== null || (anterior?.usuario === conta && anterior.fim !== null && anterior.fim > agora)) {
+      void programarAvisoFoco(conta, fim, revisao).catch(() => {});
+    }
+  }, [pomodoro.focoTerminaEm, usuario?.id]);
+  const emAndamento = pomodoro.iniciado || pomodoro.pausado;
+  const ajustesBloqueados = emAndamento || iniciandoFoco;
+  const porcentagemRestante = emAndamento
+    ? Math.min(100, Math.max(0, pomodoro.tempoRestante / pomodoro.duracaoTotal * 100))
+    : 100;
+  const cicloAnel = `${pomodoro.estado}:${emAndamento}`;
+  const bloqueiaConvite=!!usuario&&questionarioStatus==='concluido'&&(
+    pomodoro.estado==='focus'&&(pomodoro.iniciado||pomodoro.pausado)
+    ||pathname==='/pomodoro'&&(iniciandoFoco||mostraChecklist||mostraFinalizar||mostraAvisoFoco||mostraCronograma)
+    ||mostraFimDescanso
+  );
+  useEffect(()=>{
+    document.body.dataset.caipoFocoAtivo=String(bloqueiaConvite);
+    window.dispatchEvent(new CustomEvent('caipo:foco-estado',{
+      detail:{usuarioId:usuario?.id??null,ativo:bloqueiaConvite},
+    }));
+  },[bloqueiaConvite,usuario?.id]);
+  useEffect(()=>()=>{
+    delete document.body.dataset.caipoFocoAtivo;
+    window.dispatchEvent(new CustomEvent('caipo:foco-estado',{detail:{usuarioId:null,ativo:false}}));
+  },[]);
+  useEffect(()=>{
+    let cancelado=false;
+    cicloAtivoRef.current=pomodoro.iniciado||pomodoro.pausado;
+    if(!cicloAtivoRef.current&&configPendenteRef.current){
+      const proxima=configPendenteRef.current;
+      void Promise.resolve().then(()=>{if(!cancelado&&!cicloAtivoRef.current&&configPendenteRef.current===proxima){configPendenteRef.current=null;setConfig(proxima);}});
+    }
+    return()=>{cancelado=true;};
+  },[pomodoro.iniciado,pomodoro.pausado]);
+  useEffect(()=>{
+    if(pathname!=='/pomodoro'||!usuario?.id||questionarioStatus!=='concluido')return;
+    let pedido:AbortController|null=null,versao=0,desmontado=false;
+    const atualizar=async()=>{
+      pedido?.abort();pedido=new AbortController();const atual=pedido,num=++versao;
+      try{
+        const response=await fetch('/api/pomodoro/config',{cache:'no-store',signal:atual.signal});
+        const data=await response.json();
+        if(!response.ok||!data?.config||atual.signal.aborted||desmontado||num!==versao)return;
+        const nova=normalizarConfig(data.config);
+        if(cicloAtivoRef.current)configPendenteRef.current=nova;else setConfig(nova);
+      }catch{/* Keep the running timer and current settings if refresh is unavailable. */}
+    };
+    const aoVoltar=()=>{if(document.visibilityState==='visible')void atualizar();};
+    const aoAplicar=()=>{setRevisaoCronograma(v=>v+1);void atualizar();};
+    void atualizar();window.addEventListener('focus',aoVoltar);window.addEventListener('caipo:acompanhamento-aplicado',aoAplicar);
+    return()=>{desmontado=true;pedido?.abort();configPendenteRef.current=null;window.removeEventListener('focus',aoVoltar);window.removeEventListener('caipo:acompanhamento-aplicado',aoAplicar);};
+  },[pathname,usuario?.id,questionarioStatus]);
   const finalizarPomodoro = pomodoro.finalizar;
+  const resetarPomodoro= pomodoro.resetar;
+  useEffect(()=>{
+    let cancelado=false;
+    void Promise.resolve().then(()=>{if(!cancelado)setIniciandoFoco(false);});
+    return()=>{
+      cancelado=true;
+      invalidarInicioFoco();
+    };
+  },[pathname,usuario?.id,invalidarInicioFoco]);
+  const usuarioAnteriorRef=useRef<string|undefined>(undefined);
+  useEffect(()=>{
+    const id=usuario?.id;
+    if(usuarioAnteriorRef.current===id)return;
+    usuarioAnteriorRef.current=id;usuarioFocoRef.current=null;sessaoEscolhidaRef.current=null;
+    let cancelado=false;
+    void Promise.resolve().then(()=>{if(!cancelado){configPendenteRef.current=null;setConfig(normalizarConfig({}));resetarPomodoro();setSessaoEscolhida(null);setMateriaNome('');setMostraCronograma(false);setMostraChecklist(false);}});
+    return()=>{cancelado=true;};
+  },[usuario?.id,resetarPomodoro]);
+
+  useEffect(() => {
+    if (pathname !== '/pomodoro' || questionarioStatus !== 'concluido' || !usuario?.id || !hoje || demonstracao) return;
+    const controller = new AbortController();
+
+    async function carregarPlano() {
+      try {
+        const response = await fetch('/api/cronograma/dia?data=' + hoje, { signal: controller.signal, cache: 'no-store' });
+        const plano: CronogramaDia | null = response.ok ? await response.json() : null;
+        if (!controller.signal.aborted) setPlanoDia(plano?.data === hoje && Array.isArray(plano.itens) ? plano : null);
+      } catch {
+        if (!controller.signal.aborted) setPlanoDia(null);
+      } finally {
+        if (!controller.signal.aborted) setDiaConsultado(consultaDia);
+      }
+    }
+
+    void carregarPlano();
+    return () => controller.abort();
+  }, [pathname, usuario?.id, questionarioStatus, hoje, revisaoCronograma, consultaDia, demonstracao]);
+
+  useEffect(() => {
+    if (pathname !== '/pomodoro' || questionarioStatus !== 'concluido' || !usuario?.id || !hoje || demonstracao) return;
+    const query = new URLSearchParams(window.location.search);
+    const sessaoId = query.get('sessao');
+    if (!sessaoId && query.get('cronograma') !== 'hoje') return;
+    const controller = new AbortController();
+
+    async function abrirSelecao() {
+      if (cicloAtivoRef.current || iniciandoFocoRef.current) return;
+      if (sessaoId) {
+        try {
+          const response = await fetch('/api/cronograma/dia?data=' + hoje, { signal: controller.signal, cache: 'no-store' });
+          const plano: CronogramaDia | null = response.ok ? await response.json() : null;
+          if (controller.signal.aborted || cicloAtivoRef.current || iniciandoFocoRef.current) return;
+          const item = plano?.itens?.find(item => item.sessao_id === sessaoId && item.data_original === query.get('data') && item.disponivel && !item.atrasado && item.status !== 'concluido');
+          if (item) {
+            sessaoEscolhidaRef.current = item;
+            setSessaoEscolhida(item);
+            setMateriaNome(item.materia);
+            setModoAtivo('focus');
+            return;
+          }
+        } catch {
+          if (controller.signal.aborted || cicloAtivoRef.current || iniciandoFocoRef.current) return;
+        }
+      }
+      setMostraCronograma(true);
+    }
+
+    void Promise.resolve().then(() => { if (!controller.signal.aborted) void abrirSelecao(); });
+    return () => controller.abort();
+  }, [pathname, usuario?.id, questionarioStatus, hoje, demonstracao]);
 
   useEffect(() => {
     if (pathname !== '/pomodoro' || !pomodoroIniciado || pomodoroEstado !== 'focus') return;
@@ -220,18 +439,16 @@ export default function PomodoroTimer() {
   }, [pathname, pomodoroIniciado, pomodoroEstado, finalizarPomodoro, registerFocusGuard]);
 
   useEffect(() => {
-    if (
-      pomodoro.estado === 'focus' ||
-      pomodoro.estado === 'pausa_curta' ||
-      pomodoro.estado === 'pausa_longa'
-    ) {
-      setModoAtivo(pomodoro.estado);
+    const estado = pomodoro.estado;
+    if (estado === 'focus' || estado === 'pausa_curta' || estado === 'pausa_longa') {
+      const timer = window.setTimeout(() => setModoAtivo(estado), 0);
+      return () => window.clearTimeout(timer);
     }
   }, [pomodoro.estado]);
 
   useEffect(() => {
     if (!pomodoro.iniciado || pomodoro.estado !== 'focus') return;
-    const minutosDecorridos = (config.tempo_foco * 60 - pomodoro.tempoRestante) / 60;
+    const minutosDecorridos = (tempoFocoEfetivo * 60 - pomodoro.tempoRestante) / 60;
     const bloco = Math.floor(minutosDecorridos / 5);
     if (bloco > 0 && bloco !== ultimaMensagemRef.current) {
       ultimaMensagemRef.current = bloco;
@@ -239,7 +456,7 @@ export default function PomodoroTimer() {
       if (mensagemTimerRef.current) clearTimeout(mensagemTimerRef.current);
       mensagemTimerRef.current = setTimeout(() => setMensagemCaipo(undefined), 3000);
     }
-  }, [pomodoro.tempoRestante, pomodoro.iniciado, pomodoro.estado, config.tempo_foco]);
+  }, [pomodoro.tempoRestante, pomodoro.iniciado, pomodoro.estado, tempoFocoEfetivo]);
 
   useEffect(
     () => () => {
@@ -316,95 +533,35 @@ export default function PomodoroTimer() {
   if (pathname !== '/pomodoro') {
     if (mostraFimDescanso && usuario) {
       return (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="descanso-concluido-title"
-          aria-describedby="descanso-concluido-description"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1100,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 24,
-            background: 'rgba(0,0,0,0.7)',
-          }}
+        <PainelDialogo
+          titulo="Seu descanso terminou!"
+          descricao="Volte ao Pomodoro para começar uma sessão de foco."
+          fechar={() => setMostraFimDescanso(false)}
+          className={painelStyles.decisao}
         >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: 440,
-              padding: 32,
-              borderRadius: 25,
-              background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-              boxShadow: '0 8px 40px rgba(0,0,0,0.4)',
-              color: 'white',
-              fontFamily: 'Poppins',
-            }}
-          >
-            <h2 id="descanso-concluido-title" style={{ margin: '0 0 12px', fontSize: 22, fontWeight: 600 }}>
-              Seu descanso terminou!
-            </h2>
-            <p id="descanso-concluido-description" style={{ margin: '0 0 20px', color: 'rgba(255,255,255,0.7)', fontSize: 16, fontWeight: 600, lineHeight: '24px' }}>
-              Deseja voltar ao Pomodoro para iniciar o modo foco ou continuar nesta página?
-            </p>
-            <div style={{ display: 'flex', gap: 12 }}>
-              <button
-                type="button"
-                onClick={() => setMostraFimDescanso(false)}
-                style={{
-                  flex: 1,
-                  minHeight: 52,
-                  padding: 12,
-                  borderRadius: 10,
-                  border: '2px solid rgba(255,255,255,0.3)',
-                  background: 'transparent',
-                  color: 'white',
-                  fontSize: 16,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  fontFamily: 'Poppins',
-                }}
-              >
-                Continuar aqui
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMostraFimDescanso(false);
-                  router.push('/pomodoro');
-                }}
-                style={{
-                  flex: 1,
-                  minHeight: 52,
-                  padding: 12,
-                  borderRadius: 10,
-                  border: 'none',
-                  background: '#f87171',
-                  color: 'white',
-                  fontSize: 16,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  fontFamily: 'Poppins',
-                }}
-              >
-                Voltar ao Pomodoro
-              </button>
-            </div>
+          <div className={painelStyles.acoes}>
+            <button type="button" className={`${painelStyles.botao} ${painelStyles.secundario}`}
+              onClick={() => setMostraFimDescanso(false)}>Continuar aqui</button>
+            <button type="button" className={`${painelStyles.botao} ${painelStyles.principal}`}
+              onClick={() => {
+                setMostraFimDescanso(false);
+                router.push('/pomodoro');
+              }}>Voltar ao Pomodoro</button>
           </div>
-        </div>
+        </PainelDialogo>
       );
     }
 
-    const emDescanso = pomodoro.estado === 'pausa_curta' || pomodoro.estado === 'pausa_longa';
+    const emDescanso = pomodoroEstado === 'pausa_curta' || pomodoroEstado === 'pausa_longa';
     if (!usuario || !pomodoro.iniciado || !emDescanso) return null;
+    const rotuloDescanso = MODOS[pomodoroEstado];
 
     return (
       <button
         ref={popupRef}
         type="button"
+        className={styles.breakCard}
+        data-arrastando={popupArrastando || undefined}
         onPointerDown={iniciarArrastePopup}
         onPointerMove={arrastarPopup}
         onPointerUp={soltarPopup}
@@ -416,40 +573,52 @@ export default function PomodoroTimer() {
           }
           router.push('/pomodoro');
         }}
-        aria-label={`Abrir Pomodoro. ${pomodoro.estado === 'pausa_curta' ? 'Descanso' : 'Descanso longo'}${pomodoro.pausado ? ', pausado' : ''}, ${pomodoro.tempoFormatado} restantes`}
-        style={{
-          position: 'fixed',
-          ...(popupPosition
-            ? { left: popupPosition.left, top: popupPosition.top }
-            : { right: 24, bottom: 24 }),
-          zIndex: 80,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 4,
-          minWidth: 170,
-          padding: '14px 18px',
-          border: '1px solid rgba(255,255,255,0.2)',
-          borderRadius: 16,
-          background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-          boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
-          color: 'white',
-          fontFamily: 'Poppins',
-          textAlign: 'left',
-          cursor: popupArrastando ? 'grabbing' : 'grab',
-          touchAction: 'none',
-          transition: popupArrastando ? 'none' : 'left 220ms cubic-bezier(0.2, 0.8, 0.2, 1), top 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
-        }}
+        aria-label={`Abrir Pomodoro. ${rotuloDescanso}${pomodoro.pausado ? ', em espera' : ''}, ${pomodoro.tempoFormatado} restantes`}
+        style={popupPosition ? { ...popupPosition, right: 'auto', bottom: 'auto' } : undefined}
       >
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.8)' }}>
-          {pomodoro.estado === 'pausa_curta' ? 'Descanso' : 'Descanso longo'}
-          {pomodoro.pausado ? ' · Pausado' : ''}
+        <span className={styles.breakRing} aria-hidden="true">
+          <AnelPomodoro restante={porcentagemRestante} ciclo={cicloAnel} />
+          <Image src="/estudo/pomodoro-clock.svg" alt="" width={17} height={17} unoptimized />
         </span>
-        <span style={{ fontSize: 24, lineHeight: '28px', fontWeight: 700 }}>{pomodoro.tempoFormatado}</span>
-        <span style={{ fontSize: 12, fontWeight: 600, color: '#FFDE68' }}>Voltar ao Pomodoro</span>
+        <span className={styles.breakDetails}>
+          <span className={styles.breakLabel}>{rotuloDescanso}{pomodoro.pausado ? ' · Em espera' : ''}</span>
+          <strong className={styles.breakTime}>{pomodoro.tempoFormatado}</strong>
+          <span className={styles.breakLink}>Voltar ao Pomodoro <span aria-hidden="true">→</span></span>
+        </span>
       </button>
     );
   }
 
+  const iniciarFoco = async (retomar=false) => {
+    if(iniciandoFocoRef.current)return;
+    const geracao=++inicioFocoGeracaoRef.current;
+    iniciandoFocoRef.current=true;setIniciandoFoco(true);
+    try{
+      const selecionada=sessaoEscolhidaRef.current;
+      if(selecionada)await sincronizarEstudo(selecionada,'em_andamento');
+      if(geracao!==inicioFocoGeracaoRef.current)return;
+      if(retomar)pomodoro.retomar();else{
+        usuarioFocoRef.current=usuario?.id??null;
+        pomodoro.iniciar('focus',selecionada?duracaoSessaoCronograma(selecionada):config.tempo_foco);
+      }
+    }catch(error){
+      if(geracao!==inicioFocoGeracaoRef.current)return;
+      setMensagemCronograma(error instanceof Error?error.message:'Não foi possível iniciar esta sessão.');
+      setMostraCronograma(true);
+    }finally{if(geracao===inicioFocoGeracaoRef.current){iniciandoFocoRef.current=false;setIniciandoFoco(false);}}
+  };
+  const pausarPomodoro = () => {
+    pomodoro.pausar();
+    const selecionada=sessaoEscolhidaRef.current;
+    if(pomodoro.estado==='focus'&&selecionada)void sincronizarEstudo(selecionada,'pendente').catch(()=>notificarErro('Não foi possível atualizar a pausa no cronograma.'));
+  };
+  const retomarPomodoro = () => {
+    if(pomodoro.estado==='focus')void iniciarFoco(true);else pomodoro.retomar();
+  };
+  const prepararFoco = () => {
+    if(!checklistCompleto)setMostraChecklist(true);
+    else void iniciarFoco();
+  };
   const handleIniciarClick = () => {
     ultimaMensagemRef.current = 0;
 
@@ -458,50 +627,23 @@ export default function PomodoroTimer() {
       return;
     }
 
-    if (!materiaNome.trim()) {
-      setMensagemCaipo('Selecione uma matéria antes de iniciar.');
-      if (mensagemTimerRef.current) clearTimeout(mensagemTimerRef.current);
-      mensagemTimerRef.current = setTimeout(() => setMensagemCaipo(undefined), 3000);
-      return;
+    if (sessaoEscolhidaRef.current?.status === 'concluido') {
+      sessaoEscolhidaRef.current = null;
+      setSessaoEscolhida(null);
+      setMateriaNome('');
     }
-
-    if (!checklistCompleto) {
-      setMostraChecklist(true);
-    } else {
-      pomodoro.iniciar();
-    }
+    prepararFoco();
   };
 
   const handleChecklistConfirmar = () => {
     if (!checklistCompleto) return;
-    if (!materiaNome.trim()) {
-      setMostraChecklist(false);
-      setMensagemCaipo('Selecione uma matéria antes de iniciar.');
-      if (mensagemTimerRef.current) clearTimeout(mensagemTimerRef.current);
-      mensagemTimerRef.current = setTimeout(() => setMensagemCaipo(undefined), 3000);
-      return;
-    }
     setMostraChecklist(false);
     ultimaMensagemRef.current = 0;
-    pomodoro.iniciar();
-  };
-
-  const abrirConfiguracoes = () => {
-    setMateriaAberto(false);
-    setPainelAberto((prev) => !prev);
-  };
-
-  const abrirMaterias = () => {
-    setPainelAberto(false);
-    setMateriaAberto((prev) => !prev);
-  };
-
-  const selecionarMateria = (nome: string) => {
-    setMateriaNome(nome);
-    setMateriaAberto(false);
+    void iniciarFoco();
   };
 
   const aplicarModo = (modo: Modo) => {
+    cancelarInicioFoco();
     const modoDescanso = modo === 'pausa_curta' || modo === 'pausa_longa';
     const focoAindaNaoConcluido = pomodoro.estado === 'focus'
       || (pomodoro.estado === 'idle' && modoAtivo === 'focus');
@@ -535,40 +677,69 @@ export default function PomodoroTimer() {
     pomodoro.definirModo(modo);
   };
 
-  const aoMudarCampo = (modo: Modo, valor: number) => {
-    const minimo = modo === 'focus'
-      ? MINUTOS_MINIMOS_FOCO
-      : modo === 'pausa_curta'
-        ? MINUTOS_MINIMOS_PAUSA_CURTA
-        : MINUTOS_MINIMOS_PAUSA_LONGA;
-    const novo = Math.max(minimo, valor);
-    setConfig((prev) => ({
-      ...prev,
-      [modo === 'focus' ? 'tempo_foco' : modo === 'pausa_curta' ? 'tempo_pausa_curta' : 'tempo_pausa_longa']: novo,
+  const fecharAjustes = () => {
+    if (!salvandoTemposRef.current) setPainelAberto(false);
+  };
+
+  const ajustarMinutos = (campo: CampoPomodoro, incremento: number) => {
+    setRascunhosTempo(anteriores => ({
+      ...anteriores,
+      [campo]: String(limitarTempo(campo, Number(anteriores[campo] || config[campo]) + incremento)),
     }));
-    if (modo === modoAtivo && !pomodoro.iniciado) {
-      pomodoro.definirModo(modo);
+  };
+
+  const salvarAjustes = async () => {
+    if (salvandoTemposRef.current) return;
+    if (ajustesBloqueados || cicloAtivoRef.current || iniciandoFocoRef.current) {
+      setErroTempos(MENSAGEM_TEMPOS_BLOQUEADOS);
+      return;
+    }
+    setErroTempos('');
+    const alterados = CAMPOS_TEMPO.filter(({ campo }) =>
+      rascunhosTempo[campo] !== undefined && !(campo === 'tempo_foco' && sessaoEscolhida));
+    const invalido = alterados.find(({ campo }) => erroDeDuracao(campo, rascunhosTempo[campo] ?? config[campo]));
+    if (invalido) {
+      setValidarTempos(true);
+      document.getElementById(idCampoTempo(invalido.campo))?.focus();
+      return;
+    }
+    const ajustes = Object.fromEntries(alterados.map(({ campo }) => [campo, Number(rascunhosTempo[campo])]));
+
+    if (!Object.keys(ajustes).length) {
+      fecharAjustes();
+      return;
+    }
+
+    salvandoTemposRef.current = true;
+    setSalvandoTempos(true);
+    try {
+      const response = await fetch('/api/pomodoro/config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ajustes),
+      });
+      const resultado = await response.json().catch(() => null);
+      if (!response.ok || resultado?.success !== true) throw new Error('Não foi possível salvar os tempos. Tente novamente.');
+      if (cicloAtivoRef.current) {
+        configPendenteRef.current = { ...(configPendenteRef.current ?? config), ...ajustes };
+      } else {
+        setConfig(anterior => ({ ...anterior, ...ajustes }));
+      }
+      setPainelAberto(false);
+    } catch {
+      setErroTempos('Não foi possível salvar os tempos. Tente novamente.');
+    } finally {
+      salvandoTemposRef.current = false;
+      setSalvandoTempos(false);
     }
   };
 
-  if (loading || !usuario)
-    return (
-      <div className="page-loading" style={{ minHeight: '100vh', background: '#091541', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ color: 'white', fontSize: 24, fontFamily: 'Poppins', fontWeight: 600 }}>Carregando...</div>
-      </div>
-    );
-
-  if (questionarioStatus === 'loading')
-    return (
-      <div className="page-loading" style={{ minHeight: '100vh', background: '#091541', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ color: 'white', fontSize: 24, fontFamily: 'Poppins', fontWeight: 600 }}>Carregando...</div>
-      </div>
-    );
+  if (loading || !usuario || questionarioStatus === 'loading') return <SkeletonPagina pagina="pomodoro" />;
 
   if (questionarioStatus === 'erro')
     return (
       <div className="flex flex-1 items-center justify-center p-6">
-        <div role="alert" style={{ color: 'white', textAlign: 'center' }}>
+        <div role="alert" style={{ color: 'var(--caipo-text, #111e46)', textAlign: 'center' }}>
           <p>Não foi possível verificar se você concluiu o questionário.</p>
           <button onClick={() => void refreshQuestionario()} style={{ marginTop: 16, padding: '12px 20px', border: 0, borderRadius: 10, background: '#FFDE68', color: '#091541', fontWeight: 600, cursor: 'pointer' }}>Tentar novamente</button>
         </div>
@@ -586,937 +757,269 @@ export default function PomodoroTimer() {
       </div>
     );
 
-  const modoConfig: Record<Modo, { label: string; valor: number; icone: unknown }> = {
-    focus: { label: 'Foco', valor: config.tempo_foco, icone: cerebroIcon },
-    pausa_curta: { label: 'Descanso', valor: config.tempo_pausa_curta, icone: mugIcon },
-    pausa_longa: { label: 'Descanso Longo', valor: config.tempo_pausa_longa, icone: sofaIcon },
+  const modoExibido = pomodoroEstado === 'idle' || pomodoroEstado === 'checklist' ? modoAtivo : pomodoroEstado;
+  const emFoco = modoExibido === 'focus';
+  const planoExibido = demonstracao && hoje ? cronogramaDiaTutorial(hoje) : planoDia;
+  const itensDia = planoExibido?.data === hoje ? planoExibido?.itens.filter(item => item.disponivel) ?? [] : [];
+  const proximaSessao = itensDia.find(item => item.disponivel && !item.atrasado && item.status !== 'concluido');
+  const assunto = emFoco ? materiaNome || 'Estudo livre' : MODOS[modoExibido];
+  const emExemplo = demonstracao && !emAndamento;
+  const tempoExibido = emExemplo ? '25:00' : pomodoro.tempoFormatado;
+  const temposExibidos = emExemplo ? CONFIG_POMODORO_PADRAO : config;
+  const focosPorCiclo = temposExibidos.sessoes_antes_pausa_longa;
+  const concluidos = emExemplo ? 0 : Math.min(pomodoro.focosConcluidos, focosPorCiclo);
+  const cicloCompleto = concluidos === focosPorCiclo;
+  const proximaPausaLonga = concluidos + 1 >= focosPorCiclo;
+  const proximaPausa = proximaPausaLonga ? `Pausa longa de ${temposExibidos.tempo_pausa_longa} min`
+    : `Pausa curta de ${temposExibidos.tempo_pausa_curta} min`;
+  const proximoPasso = emFoco ? `Depois do foco · ${proximaPausa}`
+    : cicloCompleto ? 'Depois da pausa · Novo ciclo' : `Depois da pausa · Foco ${concluidos + 1} de ${focosPorCiclo}`;
+  const descricao = pomodoro.pausado ? (emFoco ? 'Sessão pausada' : 'Descanso pausado')
+    : emAndamento ? (emFoco ? 'Em andamento' : 'Descanso em andamento')
+    : emFoco ? (sessaoEscolhida ? legendaSessao(sessaoEscolhida) : 'Sessão de foco') : 'Tempo de descanso';
+  const acao = pomodoro.pausado ? 'Retomar'
+    : emAndamento ? 'Pausar'
+    : !emFoco ? 'Começar pausa' : sessaoEscolhida ? 'Começar foco' : 'Começar';
+
+  const abrirCronograma = () => {
+    setDataCronograma(undefined);
+    setMensagemCronograma('');
+    setMostraCronograma(true);
   };
 
-  const campos: Array<{ modo: Modo; label: string; valor: number }> = [
-    { modo: 'focus', label: 'Foco (min)', valor: config.tempo_foco },
-    { modo: 'pausa_curta', label: 'Pausa (min)', valor: config.tempo_pausa_curta },
-    { modo: 'pausa_longa', label: 'Pausa longa (min)', valor: config.tempo_pausa_longa },
-  ];
-
-  const totalSegundosDoModo = (modoConfig[modoAtivo]?.valor ?? config.tempo_foco) * 60;
-  const progress =
-    pomodoro.iniciado || pomodoro.pausado
-      ? Math.max(0, Math.min(100, ((totalSegundosDoModo - pomodoro.tempoRestante) / totalSegundosDoModo) * 100))
-      : 0;
-  const ringOffset = CIRCUNFERENCIA - (progress / 100) * CIRCUNFERENCIA;
-  const corAnel = corDoAnel(progress);
-
-  const algumPainelAberto = painelAberto || materiaAberto;
-
-  const cardStyle: CSSProperties = isCompact
-    ? {
-        position: 'relative',
-        width: '100%',
-        flex: '1 1 auto',
-        minHeight: 0,
-        minWidth: 0,
-        margin: '0 auto',
-        background: '#F8FF87',
-        borderRadius: 20,
-        boxShadow: SOMBRA_CARD,
-        padding: 16,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 14,
-        overflowY: 'auto',
-        overflowX: 'hidden',
-        scrollbarWidth: 'none',
-        msOverflowStyle: 'none',
-      }
-    : {
-        position: 'relative',
-        width: '100%',
-        flex: '1 1 auto',
-        minHeight: 0,
-        minWidth: 0,
-        margin: '0 auto',
-        background: '#F8FF87',
-        borderRadius: 20,
-        boxShadow: SOMBRA_CARD,
-        overflowY: 'auto',
-        overflowX: 'hidden',
-        scrollbarWidth: 'none',
-        msOverflowStyle: 'none',
-      };
-
-  const tituloStyle: CSSProperties = isCompact
-    ? { color: '#091541', fontSize: 36, fontWeight: 600, fontFamily: 'Poppins' }
-    : {
-        position: 'absolute',
-        left: 28,
-        top: 28,
-        color: '#091541',
-        fontSize: 36,
-        fontWeight: 600,
-        fontFamily: 'Poppins',
-      };
-
-  const materiaWrapStyle: CSSProperties = isCompact
-    ? { position: 'relative', width: '100%' }
-    : {
-        position: 'absolute',
-        right: 28,
-        top: 24,
-        width: materiaAberto ? 271 : 299,
-        zIndex: 20,
-      };
-
-  const materiaBtnStyle: CSSProperties = {
-    width: '100%',
-    height: 51,
-    background: '#0C3067',
-    borderRadius: 20,
-    boxShadow: SOMBRA_CARD,
-    border: 'none',
-    cursor: 'pointer',
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: 600,
-    fontFamily: 'Poppins',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: '0 12px',
-    textAlign: 'center',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
+  const encerrar = () => {
+    const inicioPendente = iniciandoFocoRef.current;
+    cancelarInicioFoco();
+    if (inicioPendente && sessaoEscolhidaRef.current) {
+      void sincronizarEstudo(sessaoEscolhidaRef.current, 'pendente').catch(() => notificarErro('Não foi possível atualizar o cronograma.'));
+    }
+    setMostraFinalizar(true);
   };
 
-  const materiaPanelStyle: CSSProperties = {
-    width: '100%',
-    background: '#0C3067',
-    borderRadius: 20,
-    boxShadow: SOMBRA_CARD,
-    padding: '18px 18px 20px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
+  const executarAcao = () => {
+    if (pomodoro.pausado) retomarPomodoro();
+    else if (emAndamento) pausarPomodoro();
+    else handleIniciarClick();
   };
 
-  const configWrapStyle: CSSProperties = isCompact
-    ? { position: 'relative', width: '100%' }
-    : {
-        position: 'absolute',
-        left: 20,
-        top: 84,
-        width: 273,
-        zIndex: 20,
-      };
-
-  const configBtnStyle: CSSProperties = {
-    width: '100%',
-    height: 42,
-    background: '#0C3067',
-    borderRadius: 20,
-    boxShadow: SOMBRA_CARD,
-    border: 'none',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: '0 13px',
+  const voltarAoFoco = () => {
+    if (sessaoEscolhidaRef.current?.status === 'concluido') {
+      sessaoEscolhidaRef.current = null;
+      setSessaoEscolhida(null);
+      setMateriaNome('');
+    }
+    pomodoro.definirModo('focus');
+    setModoAtivo('focus');
   };
-
-  const configPanelStyle: CSSProperties = isCompact
-    ? {
-        width: '100%',
-        background: '#0C3067',
-        borderRadius: 20,
-        boxShadow: SOMBRA_CARD,
-        padding: '14px 14px 16px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 14,
-      }
-    : {
-        width: '100%',
-        height: 312,
-        background: '#0C3067',
-        borderRadius: 20,
-        boxShadow: SOMBRA_CARD,
-        padding: '14px 22px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 14,
-      };
-
-  const campoBoxStyle: CSSProperties = {
-    width: '100%',
-    height: 68,
-    background: '#5395CF',
-    borderRadius: 20,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    paddingTop: 5,
-  };
-
-  const circuloWrapStyle: CSSProperties = isCompact
-    ? { alignSelf: 'center', position: 'relative', width: 303, height: 303, flexShrink: 0 }
-    : {
-        position: 'absolute',
-        width: 303,
-        height: 303,
-        left: '50%',
-        top: 180,
-        transform: 'translateX(-50%)',
-      };
-
-  const controlesStyle: CSSProperties = isCompact
-    ? { display: 'flex', alignItems: 'flex-start', justifyContent: 'center', gap: 14 }
-    : {
-        position: 'absolute',
-        left: '50%',
-        top: 518,
-        transform: 'translateX(-50%)',
-        width: 377,
-        display: 'flex',
-        alignItems: 'flex-start',
-        gap: 26,
-      };
-
-  const estiloBotaoControle = (
-    tamanho: 'grande' | 'lateral',
-    estado: 'normal' | 'pressionado' | 'ativo'
-  ): CSSProperties => {
-    const grande = tamanho === 'grande';
-    return {
-      width: grande ? (isCompact ? 108 : 131) : (isCompact ? 80 : 97),
-      height: grande ? (isCompact ? 110 : 133) : (isCompact ? 81 : 98),
-      borderRadius: '50%',
-      border: 'none',
-      cursor: 'pointer',
-      boxShadow: SOMBRA_BOTAO,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginTop: grande ? 0 : (isCompact ? 15 : 18),
-      flexShrink: 0,
-      background:
-        estado === 'pressionado' ? COR_BOTAO_PRESSIONADO : estado === 'ativo' ? COR_BOTAO_ATIVO : '#FFFFFF',
-      transform: estado === 'pressionado' ? 'scale(0.94)' : 'scale(1)',
-      transition: 'background 150ms ease, transform 100ms ease',
-      WebkitTapHighlightColor: 'transparent',
-      touchAction: 'manipulation',
-      userSelect: 'none',
-    };
-  };
-
-  const modosStyle: CSSProperties = isCompact
-    ? { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8 }
-    : {
-        position: 'absolute',
-        left: 20,
-        top: 520,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'flex-start',
-        gap: 6,
-      };
-
-  const modoBtnStyle = (modo: Modo): CSSProperties => ({
-    height: 41,
-    borderRadius: 20,
-    background: modoAtivo === modo ? '#5395CF' : '#091541',
-    boxShadow: SOMBRA_CARD,
-    border: 'none',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    padding: '10px 12px',
-    color: 'white',
-    fontSize: 14,
-    fontWeight: 600,
-    fontFamily: 'Poppins',
-    transition: 'background 120ms ease',
-  });
 
   return (
-    <>
-      <style jsx>{`
-        .pomodoro-scrollbar-hidden::-webkit-scrollbar {
-          display: none;
-        }
-      `}</style>
-      <div className="pomodoro-page flex flex-1 flex-col h-full w-full gap-6 bg-transparent" style={{ minHeight: 0, overflow: 'hidden' }}>
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <HeaderUsuario />
-        </div>
-
-        <div className="pomodoro-scrollbar-hidden pomodoro-card" style={cardStyle}>
-        <div style={{ ...tituloStyle, minWidth: 116, whiteSpace: 'nowrap' }}>Pomodoro</div>
-
-        <div ref={materiaRef} style={{ ...materiaWrapStyle, minWidth: 0 }}>
-          {!materiaAberto ? (
-            <button
-              type="button"
-              onClick={abrirMaterias}
-              disabled={pomodoro.iniciado}
-              style={{
-                ...materiaBtnStyle,
-                opacity: pomodoro.iniciado ? 0.5 : 1,
-                cursor: pomodoro.iniciado ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {materiaNome || 'Qual matéria você vai estudar?'}
-            </button>
-          ) : (
-            <div style={materiaPanelStyle}>
-              <button
-                type="button"
-                onClick={abrirMaterias}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  cursor: 'pointer',
-                  padding: 0,
-                  color: '#FFFFFF',
-                  fontSize: 16,
-                  fontWeight: 600,
-                  fontFamily: 'Poppins',
-                  textAlign: 'center',
-                }}
-              >
-                Qual matéria você vai estudar?
-              </button>
-              {materias.length === 0 ? (
-                <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: 14, fontWeight: 600, fontFamily: 'Poppins', textAlign: 'center' }}>
-                  Nenhuma matéria no cronograma
-                </div>
-              ) : (
-                materias.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => selecionarMateria(m.nome)}
-                    style={{
-                      background: m.nome === materiaNome ? 'rgba(255,222,104,0.15)' : 'transparent',
-                      border: 'none',
-                      cursor: 'pointer',
-                      borderRadius: 10,
-                      padding: '4px 6px',
-                      color: m.nome === materiaNome ? '#FFDE68' : '#FFFFFF',
-                      fontSize: 16,
-                      fontWeight: 600,
-                      fontFamily: 'Poppins',
-                      textAlign: 'center',
-                    }}
-                  >
-                    {m.nome}
-                  </button>
-                ))
-              )}
-            </div>
-          )}
-        </div>
-
-        <div ref={painelRef} style={{ ...configWrapStyle, minWidth: 0 }}>
-          {!painelAberto ? (
-            <button
-              type="button"
-              onClick={abrirConfiguracoes}
-              disabled={pomodoro.iniciado}
-              style={{
-                ...configBtnStyle,
-                opacity: pomodoro.iniciado ? 0.5 : 1,
-                cursor: pomodoro.iniciado ? 'not-allowed' : 'pointer',
-              }}
-            >
-              <span style={{ color: '#FFFFFF', fontSize: 14, fontWeight: 600, fontFamily: 'Poppins' }}>
-                Configurações do Pomodoro
-              </span>
-              <Image src={anguloDireitoIcon} alt="Abrir" width={20} height={20} style={{ filter: FILTRO_BRANCO }} />
-            </button>
-          ) : (
-            <div style={configPanelStyle}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: isCompact ? 0 : 3,
-                }}
-              >
-                <span style={{ color: '#FFFFFF', fontSize: 14, fontWeight: 600, fontFamily: 'Poppins' }}>
-                  Configurações do Pomodoro
-                </span>
-                <button
-                  type="button"
-                  onClick={abrirConfiguracoes}
-                  aria-label="Fechar configurações"
-                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, display: 'flex' }}
-                >
-                  <Image src={anguloDireitoIcon} alt="Fechar" width={20} height={20} style={{ filter: FILTRO_BRANCO }} />
-                </button>
-              </div>
-              {campos.map((campo) => (
-                <label key={campo.modo} style={campoBoxStyle}>
-                  <span style={{ color: '#FFFFFF', fontSize: 14, fontWeight: 600, fontFamily: 'Poppins' }}>
-                    {campo.label}
-                  </span>
-                  <input
-                    type="number"
-                    min={
-                      campo.modo === 'focus'
-                        ? MINUTOS_MINIMOS_FOCO
-                        : campo.modo === 'pausa_curta'
-                          ? MINUTOS_MINIMOS_PAUSA_CURTA
-                          : MINUTOS_MINIMOS_PAUSA_LONGA
-                    }
-                    value={campo.valor}
-                    onChange={(event) => aoMudarCampo(campo.modo, Number(event.target.value || 1))}
-                    style={{
-                      width: '100%',
-                      background: 'transparent',
-                      border: 'none',
-                      outline: 'none',
-                      color: '#FFFFFF',
-                      fontSize: 32,
-                      fontWeight: 600,
-                      fontFamily: 'Poppins',
-                      textAlign: 'center',
-                      lineHeight: 1.2,
-                      padding: 0,
-                    }}
-                  />
-                </label>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="pomodoro-clock" style={circuloWrapStyle}>
-          <svg
-            width="303"
-            height="303"
-            viewBox="0 0 303 303"
-            style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }}
-          >
-            <circle
-              cx="151.5"
-              cy="151.5"
-              r={RAIO_CIRCULO}
-              fill="none"
-              stroke="#091541"
-              strokeWidth="10"
-              strokeLinecap="round"
-              opacity={0.85}
-            />
-            <circle
-              cx="151.5"
-              cy="151.5"
-              r={RAIO_CIRCULO}
-              fill="none"
-              stroke={corAnel}
-              strokeWidth="10"
-              strokeDasharray={CIRCUNFERENCIA}
-              strokeDashoffset={ringOffset}
-              strokeLinecap="round"
-              style={{ transition: 'stroke 0.6s linear, stroke-dashoffset 0.6s linear' }}
-            />
-          </svg>
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              textAlign: 'center',
-            }}
-          >
-            <div className="pomodoro-clock-label" style={{ color: '#091541', fontSize: 24, fontWeight: 600, marginBottom: 6, fontFamily: 'Poppins' }}>
-              {modoConfig[modoAtivo].label}
-            </div>
-            <div className="pomodoro-clock-time" style={{ color: '#091541', fontSize: 68, fontWeight: 600, lineHeight: 1, fontFamily: 'Poppins' }}>
-              {pomodoro.tempoFormatado}
-            </div>
-          </div>
-        </div>
-
-        {mensagemCaipo && (
-          <div
-            role="status"
-            style={{
-              position: 'absolute',
-              top: mensagemCaipo === 'Selecione uma matéria antes de iniciar.' ? '60%' : 8,
-              left: '50%',
-              transform: mensagemCaipo === 'Selecione uma matéria antes de iniciar.'
-                ? 'translate(-50%, -50%)'
-                : 'translateX(-50%)',
-              background: '#FFFFFF',
-              color: '#091541',
-              fontSize: 14,
-              fontWeight: 600,
-              fontFamily: 'Poppins',
-              padding: '8px 16px',
-              borderRadius: 16,
-              boxShadow: '4px 4px 10px rgba(0, 0, 0, 0.2)',
-              zIndex: 30,
-              width: 'max-content',
-              maxWidth: 'min(360px, calc(100% - 32px))',
-              textAlign: 'center',
-            }}
-          >
-            {mensagemCaipo}
-          </div>
-        )}
-
-        <div className="pomodoro-controls" style={controlesStyle}>
-          <button
-            type="button"
-            aria-label="Pausar"
-            onPointerDown={() => setPressionado('pausa')}
-            onPointerLeave={() => setPressionado(null)}
-            onClick={() => {
-              if (pomodoro.iniciado && !pomodoro.pausado) {
-                pomodoro.pausar();
-                setMostraMotivo(true);
-              } else if (pomodoro.pausado) {
-                pomodoro.retomar();
-              }
-            }}
-            style={estiloBotaoControle(
-              'lateral',
-              pressionado === 'pausa' ? 'pressionado' : pomodoro.pausado ? 'ativo' : 'normal'
-            )}
-          >
-            <Image
-              src={pauseIcon}
-              alt="Pausar"
-              width={isCompact ? 37 : 45}
-              height={isCompact ? 38 : 46}
-              style={{ filter: FILTRO_AZUL_ESCURO }}
-            />
-          </button>
-
-          <button
-            type="button"
-            aria-label="Iniciar"
-            onPointerDown={() => setPressionado('play')}
-            onPointerLeave={() => setPressionado(null)}
-            onClick={() => {
-              if (!pomodoro.iniciado) {
-                handleIniciarClick();
-              } else if (pomodoro.pausado) {
-                pomodoro.retomar();
-              } else {
-                pomodoro.pausar();
-                setMostraMotivo(true);
-              }
-            }}
-            style={estiloBotaoControle(
-              'grande',
-              pressionado === 'play'
-                ? 'pressionado'
-                : pomodoro.iniciado && !pomodoro.pausado
-                  ? 'ativo'
-                  : 'normal'
-            )}
-          >
-            <Image
-              src={touchIcon}
-              alt="Iniciar"
-              width={isCompact ? 50 : 61}
-              height={isCompact ? 62 : 75}
-              style={{ filter: FILTRO_AZUL_ESCURO }}
-            />
-          </button>
-
-          <button
-            type="button"
-            aria-label="Resetar"
-            onPointerDown={() => setPressionado('reset')}
-            onPointerLeave={() => setPressionado(null)}
-            onClick={() => {
-              if (pomodoro.iniciado) {
-                setMostraFinalizar(true);
-              } else {
-                pomodoro.resetar();
-              }
-            }}
-            style={estiloBotaoControle('lateral', pressionado === 'reset' ? 'pressionado' : 'normal')}
-          >
-            <Image
-              src={resetIcon}
-              alt="Resetar"
-              width={isCompact ? 37 : 45}
-              height={isCompact ? 38 : 46}
-              style={{ filter: FILTRO_AZUL_ESCURO }}
-            />
-          </button>
-        </div>
-
-        <div style={{ ...modosStyle, paddingBottom: 18 }}>
-          {(['focus', 'pausa_curta', 'pausa_longa'] as Modo[]).map((modo) => (
-            <button
-              key={modo}
-              type="button"
-              onClick={() => aplicarModo(modo)}
-              style={modoBtnStyle(modo)}
-            >
-              <Image
-                src={modoConfig[modo].icone as string}
-                alt={modoConfig[modo].label}
-                width={21}
-                height={21}
-                style={{ filter: FILTRO_BRANCO }}
-              />
-              <span>{modoConfig[modo].label}</span>
-            </button>
+    <div className={`${styles.page} caipo-content-in`} inert={demonstracao}>
+      <section className={styles.timer} data-tutorial="pomodoro-painel" aria-labelledby="pomodoro-titulo">
+        <h1 id="pomodoro-titulo">Pomodoro</h1>
+        <div className={styles.modes} data-tutorial="pomodoro-modos" role="group" aria-label="Modo do Pomodoro">
+          {(Object.keys(MODOS) as Modo[]).map(modo => (
+            <button key={modo} type="button" aria-pressed={modoExibido === modo} onClick={() => { if (modoExibido !== modo) aplicarModo(modo); }}>{MODOS[modo]}</button>
           ))}
         </div>
-      </div>
-
-        {mostraChecklist && (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(0,0,0,0.7)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 1000,
-              padding: 24,
-            }}
-          >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: 480,
-              background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-              borderRadius: 25,
-              padding: 32,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 24 }}>
-              <Image src={caipoBoneco} alt="Caipo" width={64} height={64} style={{ objectFit: 'contain' }} />
-              <h2 style={{ color: 'white', fontSize: 22, fontWeight: 600, margin: 0 }}>Antes de começar...</h2>
-            </div>
-
-            {checklistItems.map((item) => (
-              <div
-                key={item.id}
-                role="checkbox"
-                aria-checked={item.checked}
-                tabIndex={0}
-                onClick={() =>
-                  setChecklistItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, checked: !i.checked } : i)))
-                }
-                onKeyDown={(event) => {
-                  if (event.key === ' ' || event.key === 'Enter') {
-                    event.preventDefault();
-                    setChecklistItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, checked: !i.checked } : i)));
-                  }
-                }}
-                style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, cursor: 'pointer' }}
-              >
-                <div
-                  aria-hidden="true"
-                  style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 6,
-                    border: `2px solid ${item.checked ? '#FFDE68' : 'rgba(255,255,255,0.4)'}`,
-                    background: item.checked ? '#FFDE68' : 'transparent',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {item.checked && (
-                    <svg width="14" height="11" viewBox="0 0 14 11" fill="none">
-                      <path d="M1 5L5.5 9.5L13 1" stroke="#091541" strokeWidth="2.5" strokeLinecap="round" />
-                    </svg>
-                  )}
-                </div>
-                <span style={{ color: 'white', fontSize: 18, fontWeight: 600 }}>{item.texto}</span>
+        <div className={styles.clock}>
+          <div className={styles.display} data-tutorial="pomodoro-relogio">
+            <div className={styles.subject}>{assunto}</div>
+            <div className={styles.dial} data-descanso={!emFoco || undefined}>
+              <AnelPomodoro restante={porcentagemRestante} ciclo={cicloAnel} />
+              <div className={styles.dialText}>
+                <div className={styles.time} data-longo={tempoExibido.length > 5 || undefined} role="timer" aria-label="Tempo restante">{tempoExibido}</div>
+                <div className={styles.timerStatus}>{descricao}</div>
               </div>
-            ))}
-
-            <div style={{ display: 'flex', gap: 12, marginTop: 8 }}>
-              <button
-                onClick={() => setMostraChecklist(false)}
-                style={{
-                  flex: 1,
-                  padding: '12px',
-                  borderRadius: 10,
-                  border: '2px solid rgba(255,255,255,0.3)',
-                  background: 'transparent',
-                  color: 'white',
-                  fontSize: 16,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  fontFamily: 'Poppins',
-                }}
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleChecklistConfirmar}
-                disabled={!checklistCompleto}
-                style={{
-                  flex: 1,
-                  padding: '12px',
-                  borderRadius: 10,
-                  border: 'none',
-                  background: checklistCompleto ? '#FFDE68' : 'rgba(255, 222, 104, 0.45)',
-                  color: checklistCompleto ? '#091541' : 'rgba(9, 21, 65, 0.55)',
-                  fontSize: 16,
-                  fontWeight: 600,
-                  cursor: checklistCompleto ? 'pointer' : 'not-allowed',
-                  fontFamily: 'Poppins',
-                  opacity: checklistCompleto ? 1 : 0.8,
-                }}
-              >
-                Iniciar
-              </button>
             </div>
-          </div>
-        </div>
-      )}
-
-        {mostraMotivo && (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(0,0,0,0.7)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 1000,
-              padding: 24,
-            }}
-          >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: 440,
-              background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-              borderRadius: 25,
-              padding: 32,
-            }}
-          >
-            <h2 style={{ color: 'white', fontSize: 22, fontWeight: 600, marginBottom: 20 }}>Por que você pausou?</h2>
-            {MOTIVOS_PAUSA.map((m) => (
-              <button
-                key={m}
-                onClick={() => setMostraMotivo(false)}
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  marginBottom: 10,
-                  padding: '12px 16px',
-                  borderRadius: 10,
-                  border: '2px solid rgba(255,255,255,0.2)',
-                  background: 'rgba(255,255,255,0.07)',
-                  color: 'white',
-                  fontSize: 16,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  fontFamily: 'Poppins',
-                  textAlign: 'left',
-                }}
-              >
-                {m}
-              </button>
-            ))}
-            <button
-              onClick={() => {
-                setMostraMotivo(false);
-                pomodoro.retomar();
-              }}
-              style={{
-                width: '100%',
-                marginTop: 8,
-                padding: '12px',
-                borderRadius: 10,
-                border: 'none',
-                background: '#FFDE68',
-                color: '#091541',
-                fontSize: 16,
-                fontWeight: 600,
-                cursor: 'pointer',
-                fontFamily: 'Poppins',
-              }}
-            >
-              Continuar estudando
-            </button>
-          </div>
-        </div>
-      )}
-
-        {mostraAvisoFoco && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="aviso-foco-title"
-            aria-describedby="aviso-foco-description"
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(0,0,0,0.7)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 1100,
-              padding: 24,
-            }}
-          >
-            <div
-              style={{
-                width: '100%',
-                maxWidth: 440,
-                background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-                borderRadius: 25,
-                padding: 32,
-                boxShadow: '0 8px 40px rgba(0,0,0,0.4)',
-                color: 'white',
-                fontFamily: 'Poppins',
-              }}
-            >
-              <h2 id="aviso-foco-title" style={{ margin: '0 0 12px', fontSize: 22, fontWeight: 600 }}>
-                Faça uma sessão de foco primeiro
-              </h2>
-              <p id="aviso-foco-description" style={{ margin: '0 0 20px', color: 'rgba(255,255,255,0.7)', fontSize: 16, fontWeight: 600, lineHeight: '24px' }}>
-                O descanso normalmente vem depois do foco. Se preferir, você pode iniciar o descanso sem concluir uma sessão de foco.
+            <div className={styles.cycle}>
+              <div className={styles.cycleMarks} aria-hidden="true">
+                {Array.from({ length: focosPorCiclo }, (_, indice) => {
+                  const estado = indice < concluidos ? 'concluido' : emFoco && indice === concluidos ? 'atual' : 'pendente';
+                  return <span className={styles.cycleMark} key={indice} data-estado={estado} />;
+                })}
+              </div>
+              <p className={styles.cycleCount} role="status">
+                {cicloCompleto && 'Ciclo completo · '}{concluidos} de {focosPorCiclo} focos concluídos
               </p>
-              <div style={{ display: 'flex', gap: 12 }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMostraAvisoFoco(false);
-                    setModoPendente(null);
-                  }}
-                  style={{
-                    flex: 1,
-                    minHeight: 52,
-                    padding: '12px',
-                    borderRadius: 10,
-                    border: '2px solid rgba(255,255,255,0.3)',
-                    background: 'transparent',
-                    color: 'white',
-                    fontSize: 16,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    fontFamily: 'Poppins',
-                  }}
-                >
-                  Voltar ao foco
-                </button>
-                <button
-                  type="button"
-                  onClick={continuarSemConcluirFoco}
-                  style={{
-                    flex: 1,
-                    minHeight: 52,
-                    padding: '12px',
-                    borderRadius: 10,
-                    border: 'none',
-                    background: '#f87171',
-                    color: 'white',
-                    fontSize: 16,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    fontFamily: 'Poppins',
-                  }}
-                >
-                  Descansar mesmo assim
-                </button>
-              </div>
+              <p className={styles.cycleNext}>{proximoPasso}</p>
             </div>
           </div>
-        )}
-
-        {mostraFinalizar && (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(0,0,0,0.7)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 1000,
-              padding: 24,
-            }}
-          >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: 440,
-              background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-              borderRadius: 25,
-              padding: 32,
-            }}
-          >
-            <h2 style={{ color: 'white', fontSize: 22, fontWeight: 600, marginBottom: 12 }}>Deseja encerrar a sessão?</h2>
-            <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 16, fontWeight: 600, marginBottom: 20, lineHeight: '24px' }}>
-              Seu progresso não será salvo.
-            </p>
-            <div style={{ display: 'flex', gap: 12 }}>
-              <button
-                onClick={() => setMostraFinalizar(false)}
-                style={{
-                  flex: 1,
-                  padding: '12px',
-                  borderRadius: 10,
-                  border: '2px solid rgba(255,255,255,0.3)',
-                  background: 'transparent',
-                  color: 'white',
-                  fontSize: 16,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  fontFamily: 'Poppins',
-                }}
-              >
-                Continuar
-              </button>
-              <button
-                onClick={() => {
-                  setMostraFinalizar(false);
-                  const proximoModo = modoPendente;
-                  setModoPendente(null);
-                  pomodoro.finalizar('Encerrado pelo usuário');
-
-                  if (proximoModo) {
-                    setModoAtivo(proximoModo);
-                    pomodoro.definirModo(proximoModo);
-                  }
-                }}
-                style={{
-                  flex: 1,
-                  padding: '12px',
-                  borderRadius: 10,
-                  border: 'none',
-                  background: '#f87171',
-                  color: 'white',
-                  fontSize: 16,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  fontFamily: 'Poppins',
-                }}
-              >
-                Encerrar
-              </button>
+          <div className={styles.controls} data-tutorial="pomodoro-controles">
+            <button className={styles.mainButton} type="button" disabled={iniciandoFoco} onClick={executarAcao}>
+              <span className={styles.actionIcon} aria-hidden="true">
+                <Image src={acao === 'Pausar' ? '/estudo/pomodoro-pause-bg.svg' : '/estudo/pomodoro-start-bg.svg'} alt="" width={87} height={87} loading="eager" unoptimized />
+                <Image src={acao === 'Pausar' ? '/estudo/pomodoro-pause.svg' : '/estudo/pomodoro-start.svg'} alt="" width={35} height={35} loading="eager" unoptimized />
+              </span>
+              <span>{acao}</span>
+            </button>
+            <div className={styles.utilityButtons}>
+              {emAndamento && (
+                <button type="button" className={dialogStyles.secondary} onClick={emFoco ? encerrar : voltarAoFoco}>
+                  {emFoco ? 'Encerrar' : 'Voltar ao foco'}
+                </button>
+              )}
+              <button type="button" className={styles.settings} data-tutorial="pomodoro-configuracoes" disabled={ajustesBloqueados}
+                title={ajustesBloqueados ? MENSAGEM_TEMPOS_BLOQUEADOS : undefined}
+                onClick={() => { setRascunhosTempo({}); setErroTempos(''); setValidarTempos(false); setPainelAberto(true); }}>Ajustar tempos</button>
             </div>
+            {mensagemCaipo && <p className={styles.notice} role="status">{mensagemCaipo}</p>}
           </div>
         </div>
-        )}
+      </section>
+      <div className={styles.scheduleColumn} data-tutorial="pomodoro-cronograma">
+        <button className={styles.choose} type="button" onClick={abrirCronograma}>Escolher sessão</button>
+        <section className={styles.schedule} aria-labelledby="pomodoro-cronograma-titulo">
+          <h2 id="pomodoro-cronograma-titulo">Cronograma do dia</h2>
+          {dataLocal && <p>{dataLocal.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace('-feira', '')}</p>}
+          {itensDia.length ? (
+            <ul className={styles.scheduleList}>
+              {itensDia.map(item => {
+                const atual = sessaoEscolhida && chaveEstudo(item) === chaveEstudo(sessaoEscolhida);
+                const status = item.status === 'concluido' ? 'Concluída' : atual && emFoco && emAndamento
+                  ? pomodoro.pausado ? 'Pausada' : 'Em foco'
+                  : item === proximaSessao ? 'A seguir' : item.status === 'reagendado' ? 'Reagendada' : 'Planejada';
+                return (
+                  <li key={chaveEstudo(item)} data-status={status}>
+                    <time>{item.horario_inicio.slice(0,5)}<span>–{item.horario_fim.slice(0,5)}</span></time>
+                    <div><strong>{item.materia}</strong><small>{legendaSessao(item)} · {status}</small></div>
+                    <span className={styles.scheduleStatus}>{status}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (!hoje || diaConsultado !== consultaDia) ? <Spinner label="Consultando cronograma do dia" />
+            : <p className={styles.empty}>Sem sessões planejadas.</p>}
+          <button className={styles.week} type="button" onClick={() => requestNavigation(() => router.push('/cronograma'))}><span>Abrir o cronograma</span><span>Ver a semana</span> →</button>
+        </section>
       </div>
-    </>
+
+      {painelAberto && (
+        <PomodoroDialog id="pomodoro-ajustes" titulo="Ajustar tempos" onClose={fecharAjustes}>
+          <p className={dialogStyles.description}>Estes tempos valem para o estudo livre e para os descansos.</p>
+          <form noValidate onSubmit={event => { event.preventDefault(); void salvarAjustes(); }}>
+            <fieldset className={styles.configFields} disabled={salvandoTempos || ajustesBloqueados}>
+              {CAMPOS_TEMPO.map(({ campo, label }) => {
+                const vinculado = campo === 'tempo_foco' && Boolean(sessaoEscolhida);
+                const valor = vinculado ? tempoFocoEfetivo : rascunhosTempo[campo] ?? config[campo];
+                const { min, max } = LIMITES_POMODORO[campo];
+                const id = idCampoTempo(campo);
+                const nome = label.toLowerCase();
+                const erro = validarTempos && !vinculado ? erroDeDuracao(campo, valor) : '';
+                return (
+                  <div key={campo} className={styles.configField}>
+                    <label htmlFor={id}>{label}</label>
+                    <div className={styles.configStepper} data-vinculado={vinculado || undefined} data-invalido={erro ? true : undefined}>
+                      {!vinculado && (
+                        <button type="button" aria-label={`Diminuir tempo de ${nome}`}
+                          disabled={valor !== '' && Number(valor) <= min} onClick={() => ajustarMinutos(campo, -1)}>−</button>
+                      )}
+                      <label className={styles.configValue} htmlFor={id}>
+                        <input id={id} type="number" inputMode="numeric" min={vinculado ? undefined : min}
+                          max={vinculado ? undefined : max} step={1} required={!vinculado} readOnly={vinculado}
+                          aria-label={label + ' em minutos'} aria-describedby={id + '-ajuda'} aria-invalid={erro ? true : undefined} value={valor}
+                          onFocus={event => { if (!vinculado) event.currentTarget.select(); }}
+                          onChange={event => {
+                            const minutos = event.target.value;
+                            setRascunhosTempo(prev => ({ ...prev, [campo]: minutos }));
+                          }} />
+                        <span aria-hidden="true">min</span>
+                      </label>
+                      {!vinculado && (
+                        <button type="button" aria-label={`Aumentar tempo de ${nome}`}
+                          disabled={valor !== '' && Number(valor) >= max} onClick={() => ajustarMinutos(campo, 1)}>+</button>
+                      )}
+                    </div>
+                    <small id={id + '-ajuda'} className={erro ? styles.configFieldError : undefined} role={erro ? 'alert' : undefined}>
+                      {erro || (vinculado ? 'Definido pelo cronograma' : `${min} a ${max} min`)}
+                    </small>
+                  </div>
+                );
+              })}
+            </fieldset>
+            {erroTempos && <p className={dialogStyles.description} role="alert">{erroTempos}</p>}
+            <div className={dialogStyles.actions}>
+              <button className={dialogStyles.secondary} type="button" disabled={salvandoTempos} onClick={fecharAjustes}>Cancelar</button>
+              <button className={dialogStyles.primary} type="submit" disabled={salvandoTempos || ajustesBloqueados}>{salvandoTempos ? 'Salvando...' : 'Salvar tempos'}</button>
+            </div>
+          </form>
+        </PomodoroDialog>
+      )}
+
+      <CronogramaDoDia
+        aberto={mostraCronograma}
+        sessaoEmFoco={pomodoro.iniciado && !pomodoro.pausado && pomodoro.estado === 'focus' ? sessaoEscolhida : null}
+        revisao={revisaoCronograma}
+        sessaoPausada={pomodoro.pausado && pomodoro.estado === 'focus' ? sessaoEscolhida : null}
+        bloqueado={iniciandoFoco || (emAndamento && pomodoro.estado === 'focus')}
+        mensagem={mensagemCronograma}
+        dataReferencia={dataCronograma}
+        onClose={() => { setMostraCronograma(false); setRevisaoCronograma(value => value + 1); }}
+        onEscolher={item => {
+          if (iniciandoFoco || (emAndamento && pomodoro.estado === 'focus')) return;
+          pomodoro.definirModo('focus');
+          setModoAtivo('focus');
+          sessaoEscolhidaRef.current = item;
+          setSessaoEscolhida(item);
+          setMateriaNome(item?.materia ?? '');
+          setMostraCronograma(false);
+          setRevisaoCronograma(value => value + 1);
+        }}
+      />
+
+      {mostraChecklist && (
+        <PomodoroDialog id="pomodoro-preparar" titulo="Antes de começar" onClose={() => setMostraChecklist(false)}>
+          <p className={dialogStyles.description}>Confira se está tudo pronto para o foco.</p>
+          {!sessaoEscolhida && materias.length > 0 && (
+            <label className={styles.checklistSelect}>Matéria (opcional)
+              <select value={materiaNome} onChange={event => setMateriaNome(event.target.value)}>
+                <option value="">Estudo livre</option>
+                {materias.map(materia => <option key={materia.id} value={materia.nome}>{materia.nome}</option>)}
+              </select>
+            </label>
+          )}
+          <div className={styles.checklist}>
+            {checklistItems.map(item => (
+              <label key={item.id}>
+                <input type="checkbox" checked={item.checked} onChange={event => setChecklistItems(prev => prev.map(i => i.id === item.id ? { ...i, checked: event.target.checked } : i))} />
+                {item.texto}
+              </label>
+            ))}
+          </div>
+          <div className={dialogStyles.actions}>
+            <button className={dialogStyles.secondary} type="button" onClick={() => setMostraChecklist(false)}>Cancelar</button>
+            <button className={dialogStyles.primary} type="button" disabled={!checklistCompleto} onClick={handleChecklistConfirmar}>Começar foco</button>
+          </div>
+        </PomodoroDialog>
+      )}
+
+      {mostraAvisoFoco && (
+        <PomodoroDialog id="pomodoro-aviso" titulo="Faça uma sessão de foco primeiro" onClose={() => { setMostraAvisoFoco(false); setModoPendente(null); }}>
+          <p className={dialogStyles.description}>O descanso normalmente vem depois do foco. Você também pode iniciar o descanso agora.</p>
+          <div className={dialogStyles.actions}>
+            <button type="button" className={dialogStyles.secondary} onClick={() => { setMostraAvisoFoco(false); setModoPendente(null); }}>Voltar ao foco</button>
+            <button type="button" className={dialogStyles.primary} onClick={continuarSemConcluirFoco}>Começar pausa</button>
+          </div>
+        </PomodoroDialog>
+      )}
+
+      {mostraFinalizar && (
+        <PomodoroDialog id="pomodoro-encerrar" titulo="Encerrar a sessão?" onClose={() => { setMostraFinalizar(false); setModoPendente(null); }}>
+          <p className={dialogStyles.description}>Você pode voltar para continuar com o tempo restante.</p>
+          <div className={dialogStyles.actions}>
+            <button type="button" className={dialogStyles.secondary} onClick={() => { setMostraFinalizar(false); setModoPendente(null); }}>Retomar</button>
+            <button type="button" className={dialogStyles.primary} onClick={() => {
+              setMostraFinalizar(false);
+              const proximoModo = modoPendente;
+              setModoPendente(null);
+              pomodoro.finalizar('Encerrado pelo usuário');
+              if (proximoModo) {
+                setModoAtivo(proximoModo);
+                pomodoro.definirModo(proximoModo);
+              }
+            }}>Encerrar sessão</button>
+          </div>
+        </PomodoroDialog>
+      )}
+    </div>
   );
 }

@@ -1,0 +1,63 @@
+.cartao {
+  --cartao-frente: var(--caipo-surface, #fff);
+  --cartao-verso: var(--caipo-secondary, #e8f1ff);
+  --cartao-contorno: var(--caipo-border, #ccdcf1);
+  --cartao-texto: var(--caipo-text, #091541);
+  --cartao-detalhe: var(--caipo-muted, #53647f);
+  --cartao-link: var(--caipo-link, #1e55a8);
+  position: relative;
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--cartao-texto);
+  perspective: 950px;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.cartao[data-exemplo] {
+  --cartao-frente: #fff;
+  --cartao-verso: #e8f1ff;
+  --cartao-contorno: #ccdcf1;
+  --cartao-texto: #091541;
+  --cartao-detalhe: #53647f;
+  --cartao-link: #1e55a8;
+}
+.cartao:focus-visible { outline: 2px solid var(--cartao-link); outline-offset: 3px; }
+.cartao[data-virado='true'] { cursor: grab; }
+.cartao[data-virado='true']:active { cursor: grabbing; }
+.cartaoInterno { display: grid; min-width: 0; transform-style: preserve-3d; }
+.cartao[data-virado='true'] .cartaoInterno, .verso { transform: rotateY(180deg); }
+.face { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; grid-area: 1 / 1; min-width: 0; min-height: clamp(192px, 34dvh, 320px); padding: 26px 18px; border: 1px solid var(--cartao-contorno); border-radius: 12px; backface-visibility: hidden; }
+.frente { background: var(--cartao-frente); }
+.verso { background: var(--cartao-verso); }
+.rotulo { color: var(--cartao-detalhe); font-size: 13px; }
+.texto { max-width: 100%; font-size: clamp(17px, 2vw, 25px); font-weight: 600; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.virar { display: inline-flex; align-items: center; gap: 6px; color: var(--cartao-link); font-size: 13px; }
+.virar span { font-size: 18px; }
+.resultado { position: absolute; inset: 8px auto auto 8px; padding: 3px 8px; border-radius: 6px; background: #fff0db; color: #7c430d; font-size: 11px; font-weight: 600; pointer-events: none; }
+.cartao[data-arrasto='acertei'] .resultado { inset: 8px 8px auto auto; background: #dcf5e6; color: #205d40; }
+.cartao[data-exemplo] .face { min-height: 124px; gap: 8px; padding: 12px; }
+.cartao[data-exemplo] :is(.rotulo, .virar) { font-size: 10px; }
+.cartao[data-exemplo] .texto { font-size: 13px; line-height: 1.65; }
+.entradaCartao { animation: entradaCartao 360ms ease-out both; }
+.entradaAvaliacao { animation: entradaAvaliacao 300ms ease-out both; }
+@keyframes entradaCartao { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes entradaAvaliacao { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: no-preference) {
+  .cartaoInterno { transition: transform 360ms cubic-bezier(.2,.8,.2,1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entradaCartao, .entradaAvaliacao { animation: entradaAvaliacao 160ms ease-out both; }
+  .cartao[data-virado='true'] .cartaoInterno, .verso { transform: none; }
+  .face { transition: opacity 160ms ease-in-out; }
+  .cartao[data-virado='true'] .frente, .cartao[data-virado='false'] .verso { opacity: 0; }
+}

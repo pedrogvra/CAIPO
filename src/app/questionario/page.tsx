@@ -3,11 +3,13 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { useNotificacao } from '@/contexts/NotificacaoContext';
 import Image from 'next/image';
-import caipoBoneco from '../../../assets/Caipo boneco.svg';
+import FirstAccessContent from '@/components/auth/FirstAccessContent';
+import { BlocoSkeleton, SkeletonConteudo } from '@/components/layout/Carregamento';
 
 import type { ConversationResponse, EstadoAtual } from '@/services/caipo/types';
-import { calcularPontuacao } from '@/services/caipo/diagnosticoInicial';
+import { calcularPontuacao, DIAGNOSTICO_PERGUNTAS } from '@/services/caipo/diagnosticoInicial';
 import { needsAreaQuestion } from '@/services/caipo/dadosIniciais';
 
 type CaipoProgress = {
@@ -105,7 +107,7 @@ function updateEstadoAtualWithAnswer(
     const diagnostico = { ...(nextState.diagnostico_inicial || { respostas: {} }) };
     diagnostico.respostas = { ...(diagnostico.respostas || {}) };
     const questionId = getCurrentDiagnosticoId(nextState);
-    if (questionId && typeof value === 'string') {
+    if (questionId && (typeof value === 'string' || Array.isArray(value))) {
       diagnostico.respostas[questionId] = value;
     }
     return { ...nextState, diagnostico_inicial: diagnostico };
@@ -155,6 +157,7 @@ function updateEstadoAtualWithAnswer(
 export default function QuestionarioPage() {
   const router = useRouter();
   const { usuario, loading, setQuestionarioConcluido } = useAuth();
+  const { notificarSucesso } = useNotificacao();
 
   const [conversation, setConversation] = useState<ConversationResponse | null>(null);
   const [estadoAtual, setEstadoAtual] = useState<EstadoAtual>({});
@@ -165,7 +168,6 @@ export default function QuestionarioPage() {
   const [loadingState, setLoadingState] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  const pontuacao = calcularPontuacao(estadoAtual.diagnostico_inicial?.respostas || {});
   const progresso = Math.round(getProgressPercentage(conversation, estadoAtual));
   const etapaLabel = conversation ? ETAPA_LABELS[conversation.etapa]?.label ?? 'Em andamento' : 'Carregando';
 
@@ -234,7 +236,8 @@ export default function QuestionarioPage() {
       }),
     });
 
-    if (!response.ok) {
+    const data = await response.json().catch(() => null) as { success?: boolean } | null;
+    if (!response.ok || data?.success !== true) {
       throw new Error('Não foi possível salvar o progresso.');
     }
   };
@@ -264,24 +267,28 @@ export default function QuestionarioPage() {
 
     try {
       const answerValue = getAnswerValue();
+      const { questionario_historico: historicoAtual = [], ...estadoAnterior } = estadoAtual;
       const nextState = updateEstadoAtualWithAnswer(conversation, answerValue, estadoAtual);
       if (nextState.salvo_para_depois) {
         delete nextState.salvo_para_depois;
       }
+      nextState.questionario_historico = [
+        ...historicoAtual,
+        { estado: estadoAnterior, conversation, resposta: answerValue },
+      ];
       const nextConversation = await fetchConversation(nextState);
       const concluded = nextConversation.etapa === 'feedback_pendente' || nextConversation.etapa === 'finalizado';
 
       await saveProgress(nextState, concluded);
-      if (concluded) setQuestionarioConcluido(true);
+      if (concluded) {
+        setQuestionarioConcluido(true);
+        notificarSucesso('Questionário concluído com sucesso!');
+      }
       setEstadoAtual(nextState);
       setConversation(nextConversation);
       setSelectedOptions([]);
       setTextInput('');
       setNumberInput('');
-
-      if (concluded) {
-        router.push('/feedback');
-      }
     } catch (err) {
       console.error('Erro ao avançar no questionário:', err);
       setApiError('Não foi possível avançar no questionário. Tente novamente.');
@@ -297,6 +304,7 @@ export default function QuestionarioPage() {
     try {
       await saveProgress({ ...estadoAtual, salvo_para_depois: true });
       setQuestionarioConcluido(false);
+      notificarSucesso('Progresso salvo com sucesso!');
       router.push('/dashboard');
     } catch (err) {
       console.error('Erro ao salvar para continuar depois:', err);
@@ -306,254 +314,188 @@ export default function QuestionarioPage() {
     }
   };
 
-  if (loading || !usuario || loadingState) {
-    return (
-      <div className="page-loading" style={{ minHeight: '100vh', background: '#091541', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ color: 'white', fontSize: 24, fontFamily: 'Poppins', fontWeight: 600 }}>Carregando...</div>
-      </div>
-    );
-  }
+  const handleVoltarPergunta = async () => {
+    if (!conversation) return;
 
-  if (!conversation) {
+    const historico = estadoAtual.questionario_historico || [];
+    const passoAnterior = historico[historico.length - 1];
+    if (passoAnterior) {
+      const nextState: EstadoAtual = {
+        ...passoAnterior.estado,
+        questionario_historico: historico.slice(0, -1),
+      };
+      delete nextState.salvo_para_depois;
+
+      setSaving(true);
+      setApiError(null);
+      try {
+        await saveProgress(nextState);
+        setEstadoAtual(nextState);
+        setConversation(passoAnterior.conversation);
+        const resposta = passoAnterior.resposta;
+        setSelectedOptions(Array.isArray(resposta) ? resposta : typeof resposta === 'string' ? [resposta] : []);
+        setTextInput(passoAnterior.conversation.tipo_input === 'texto' && typeof resposta === 'string' ? resposta : '');
+        setNumberInput(passoAnterior.conversation.tipo_input === 'numero' && resposta !== undefined ? String(resposta) : '');
+      } catch (err) {
+        console.error('Erro ao voltar no questionário:', err);
+        setApiError('Não foi possível voltar à pergunta anterior. Tente novamente.');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    if (conversation.etapa !== 'diagnostico_inicial') return;
+    const respostas = estadoAtual.diagnostico_inicial?.respostas || {};
+    const quantidadeRespondida = Object.keys(respostas).length;
+    if (quantidadeRespondida === 0) return;
+
+    const perguntaAnteriorId = `q${quantidadeRespondida}`;
+    const respostaAnterior = respostas[perguntaAnteriorId];
+    const nextState: EstadoAtual = { ...estadoAtual };
+    nextState.diagnostico_inicial = {
+      ...estadoAtual.diagnostico_inicial,
+      respostas: { ...respostas },
+    };
+    delete nextState.diagnostico_inicial.respostas?.[perguntaAnteriorId];
+
+    setSaving(true);
+    setApiError(null);
+    try {
+      const nextConversation = await fetchConversation(nextState);
+      await saveProgress(nextState);
+      setEstadoAtual(nextState);
+      setConversation(nextConversation);
+      setSelectedOptions(Array.isArray(respostaAnterior) ? respostaAnterior : respostaAnterior ? [respostaAnterior] : []);
+      setTextInput('');
+      setNumberInput('');
+    } catch (err) {
+      console.error('Erro ao voltar no questionário:', err);
+      setApiError('Não foi possível voltar à pergunta anterior. Tente novamente.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading || !usuario || loadingState || !conversation) {
+    const loadingProgress = loading || !usuario || loadingState;
     return (
-      <div style={{ minHeight: '100vh', background: '#091541', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ color: 'white', fontSize: 24, fontFamily: 'Poppins', fontWeight: 600 }}>Não foi possível iniciar a conversa.</div>
-      </div>
+      <FirstAccessContent title="Questionário inicial">
+        <div className="first-access-card">
+          {loadingProgress ? <SkeletonConteudo label="Carregando questionário">
+            <BlocoSkeleton largura="76%" altura="24px" />
+            <BlocoSkeleton altura="44px" />
+            <BlocoSkeleton altura="44px" />
+          </SkeletonConteudo> : <p role="alert">{apiError ?? 'Não foi possível iniciar a conversa.'}</p>}
+        </div>
+      </FirstAccessContent>
     );
   }
 
   const isSingle = conversation.tipo_input === 'single_select' || conversation.tipo_input === 'escala';
+  const hasOptions = isSingle || conversation.tipo_input === 'multi_select';
+  const feedbackPending = conversation.etapa === 'feedback_pendente' || conversation.etapa === 'finalizado';
+  const lastQuestion = conversation.etapa === 'diagnostico_inicial'
+    && Object.keys(estadoAtual.diagnostico_inicial?.respostas || {}).length === DIAGNOSTICO_PERGUNTAS.length - 1;
+  const stage = lastQuestion ? 'Última pergunta' : etapaLabel;
+  const canGoBack = Boolean(estadoAtual.questionario_historico?.length)
+    || (conversation.etapa === 'diagnostico_inicial'
+      && Object.keys(estadoAtual.diagnostico_inicial?.respostas || {}).length > 0);
+
+  const selectOption = (option: string) => {
+    setSelectedOptions((selection) => {
+      if (isSingle) return [option];
+      return selection.includes(option) ? selection.filter((value) => value !== option) : [...selection, option];
+    });
+  };
 
   return (
-    <div className="questionario-shell" style={{
-      minHeight: '100%',
-      height: '100%',
-      background: '#091541',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      overflow: 'visible',
-      fontFamily: 'Poppins',
-    }}>
-      <div className="questionario-content" style={{ width: '100%', maxWidth: 560, padding: '20px 0 12px' }}>
-      <div style={{ width: '100%', marginBottom: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <div style={{ color: '#FFDE68', fontSize: 15, fontWeight: 600 }}>{etapaLabel}</div>
-          <div style={{ color: 'rgba(255,255,255,0.6)', fontSize: 13, fontWeight: 600 }}>{progresso}% concluído</div>
-        </div>
-        <div style={{ width: '100%', height: 8, background: 'rgba(255,255,255,0.15)', borderRadius: 4, overflow: 'hidden' }}>
-          <div style={{
-            width: `${progresso}%`,
-            height: '100%',
-            background: 'linear-gradient(90deg, #FFDE68, #F8FF87)',
-            borderRadius: 4,
-            transition: 'width 0.4s ease',
-          }} />
-        </div>
-      </div>
+    <FirstAccessContent title="Questionário inicial" stage={stage}>
+      <div className="first-access-card first-access-card--question" aria-busy={saving}>
+        <Image className="first-access-mascot" src="/auth/questionnaire-caipo.svg" alt="" width={164.034} height={186.472} loading="eager" />
+        <div className="first-access-body">
+          <p className="first-access-kicker">{stage}</p>
+          <h2 key={conversation.mensagem} id="first-access-question" className="first-access-question caipo-content-in">{conversation.mensagem}</h2>
+          <span className="sr-only" role="progressbar" aria-label="Progresso do questionário" aria-valuenow={progresso} />
 
-      <div className="questionario-card" style={{
-        width: '100%',
-        maxWidth: 560,
-        background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-        borderRadius: 18,
-        padding: 22,
-        boxShadow: '6px 6px 10.6px rgba(0, 0, 0, 0.25)',
-      }}>
-        {conversation.etapa !== 'feedback_pendente' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
-            <Image src={caipoBoneco} alt="Caipo" width={52} height={52} style={{ objectFit: 'contain' }} />
-            <div style={{
-              background: 'white',
-              borderRadius: 12,
-              padding: '10px 14px',
-              color: '#091541',
-              fontSize: 14,
-              fontWeight: 600,
-              lineHeight: '20px',
-              flex: 1,
-            }}>
-              {conversation.etapa === 'apresentacao'
-                ? `Olá, ${usuario.nome?.split(' ')[0] || 'amigo'}! Meu nome é Caipo. Vamos iniciar sua jornada de estudos.`
-                : 'Responda com sinceridade. Isso me ajuda a criar seu melhor plano de estudo!'}
+          {hasOptions && conversation.opcoes && (
+            <div className="first-access-choices" role={isSingle ? 'radiogroup' : 'group'} aria-labelledby="first-access-question">
+              {conversation.opcoes.map((option) => {
+                const selected = selectedOptions.includes(option);
+                return (
+                  <label key={option} className="first-access-answer" data-multiple={!isSingle || undefined}>
+                    <input
+                      type={isSingle ? 'radio' : 'checkbox'}
+                      name="questionario-opcao"
+                      checked={selected}
+                      onChange={() => selectOption(option)}
+                      disabled={saving}
+                    />
+                    <span className="first-access-answer-indicator" aria-hidden="true">
+                      <Image src={selected ? '/auth/questionnaire-radio-checked.svg' : '/auth/questionnaire-radio.svg'} alt="" width={18} height={18} />
+                      {selected && <Image className="first-access-answer-check" src="/auth/questionnaire-radio-check.svg" alt="" width={14} height={14} />}
+                    </span>
+                    {option}
+                  </label>
+                );
+              })}
             </div>
-          </div>
-        )}
+          )}
 
-        <h2 style={{
-          color: 'white',
-          fontSize: 18,
-          fontWeight: 600,
-          marginBottom: 18,
-          lineHeight: '28px',
-        }}>
-          {conversation.mensagem}
-        </h2>
+          {conversation.tipo_input === 'texto' && (
+            <textarea
+              className="first-access-field"
+              aria-labelledby="first-access-question"
+              value={textInput}
+              onChange={(event) => setTextInput(event.target.value)}
+              rows={4}
+              placeholder="Digite sua resposta"
+            />
+          )}
 
-        {conversation.tipo_input !== 'numero' && conversation.tipo_input !== 'texto' && conversation.tipo_input !== 'nenhum' && conversation.opcoes && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {conversation.opcoes.map((opcao) => {
-              const selecionada = selectedOptions.includes(opcao);
-              return (
-                <button
-                  key={opcao}
-                  onClick={() => {
-                    if (isSingle) {
-                      setSelectedOptions([opcao]);
-                    } else {
-                      setSelectedOptions((prev) => (prev.includes(opcao) ? prev.filter((x) => x !== opcao) : [...prev, opcao]));
-                    }
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '12px 16px',
-                    borderRadius: 12,
-                    border: selecionada ? '2px solid #FFDE68' : '2px solid rgba(255,255,255,0.2)',
-                    background: selecionada ? 'rgba(255,222,104,0.2)' : 'rgba(255,255,255,0.07)',
-                    color: selecionada ? '#FFDE68' : 'white',
-                    fontSize: 15,
-                    fontWeight: 600,
-                    fontFamily: 'Poppins',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    transition: 'all 0.2s',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                  }}
-                >
-                  <span style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: isSingle ? '50%' : 4,
-                    border: selecionada ? '2px solid #FFDE68' : '2px solid rgba(255,255,255,0.4)',
-                    background: selecionada ? '#FFDE68' : 'transparent',
-                    flexShrink: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}>
-                    {selecionada && (
-                      <svg width="12" height="10" viewBox="0 0 12 10" fill="none">
-                        <path d="M1 5L4.5 8.5L11 1" stroke="#091541" strokeWidth="2" strokeLinecap="round" />
-                      </svg>
-                    )}
-                  </span>
-                  {opcao}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {conversation.tipo_input === 'texto' && (
-          <textarea
-            value={textInput}
-            onChange={(event) => setTextInput(event.target.value)}
-            rows={4}
-            placeholder="Digite sua resposta"
-            style={{
-              width: '100%',
-              minHeight: 110,
-              padding: 14,
-              borderRadius: 12,
-              border: 'none',
-              outline: 'none',
-              fontSize: 15,
-              fontFamily: 'Poppins',
-              color: '#091541',
-              resize: 'vertical',
-            }}
-          />
-        )}
-
-        {conversation.tipo_input === 'numero' && (
-          <div>
+          {conversation.tipo_input === 'numero' && (
             <input
               type="number"
+              className="first-access-field"
+              aria-labelledby="first-access-question"
               value={numberInput}
-              onChange={(e) => setNumberInput(e.target.value)}
+              onChange={(event) => setNumberInput(event.target.value)}
               placeholder="Digite um número"
               min="1"
               max="20"
-              style={{
-                width: '100%',
-                height: 52,
-                padding: '0 14px',
-                background: 'white',
-                borderRadius: 8,
-                border: 'none',
-                outline: 'none',
-                fontSize: 20,
-                fontWeight: 600,
-                fontFamily: 'Poppins',
-                color: '#091541',
-              }}
             />
+          )}
+
+          {conversation.tipo_input === 'multi_select' && (
+            <p className="first-access-hint">Selecione todas as opções que se aplicam.</p>
+          )}
+          {apiError && <p className="first-access-error" role="alert">{apiError}</p>}
+
+          <div className="first-access-actions">
+            <button
+              type="button"
+              className="first-access-action"
+              onClick={() => {
+                if (feedbackPending) router.push('/feedback');
+                else void handleResponder();
+              }}
+              disabled={saving || !canProceed()}
+            >
+              {saving ? 'Salvando...' : feedbackPending || lastQuestion ? 'Ver meu perfil' : 'Próxima'}
+            </button>
+            {!feedbackPending && (
+              <button type="button" className="first-access-link" onClick={handleSalvarDepois} disabled={saving}>
+                Salvar e sair
+              </button>
+            )}
+            {canGoBack && (
+              <button type="button" className="first-access-link first-access-link--previous" onClick={handleVoltarPergunta} disabled={saving}>
+                Voltar à pergunta anterior
+              </button>
+            )}
           </div>
-        )}
-
-        {conversation.tipo_input === 'multi_select' && (
-          <div style={{ color: 'rgba(255,255,255,0.5)', fontSize: 13, fontWeight: 600, marginTop: 8 }}>
-            Selecione todas as opções que se aplicam.
-          </div>
-        )}
-
-        {apiError && (
-          <div style={{ marginTop: 16, color: '#f87171', fontWeight: 600 }}>{apiError}</div>
-        )}
-
-        <button
-          onClick={async () => {
-            if (conversation.etapa === 'feedback_pendente') {
-              router.push('/feedback');
-              return;
-            }
-            await handleResponder();
-          }}
-          disabled={saving || (conversation.tipo_input !== 'nenhum' && !canProceed())}
-          style={{
-            width: '100%',
-            height: 48,
-            marginTop: 18,
-            borderRadius: 12,
-            border: 'none',
-            background: !saving && (conversation.tipo_input === 'nenhum' || canProceed()) ? '#FFDE68' : 'rgba(255,255,255,0.2)',
-            color: !saving && (conversation.tipo_input === 'nenhum' || canProceed()) ? '#091541' : 'rgba(255,255,255,0.4)',
-            fontSize: 17,
-            fontWeight: 700,
-            fontFamily: 'Poppins',
-            cursor: !saving && (conversation.tipo_input === 'nenhum' || canProceed()) ? 'pointer' : 'not-allowed',
-            transition: 'all 0.2s',
-          }}
-        >
-          {saving
-            ? 'Salvando...'
-            : conversation.etapa === 'feedback_pendente'
-              ? 'Ver feedback'
-              : conversation.etapa === 'finalizado'
-                ? 'Finalizar'
-                : 'Próxima'}
-        </button>
+        </div>
       </div>
-
-      <button
-        onClick={handleSalvarDepois}
-        disabled={saving}
-        style={{
-          marginTop: 20,
-          background: 'none',
-          border: 'none',
-          color: saving ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.4)',
-          fontSize: 15,
-          fontWeight: 600,
-          cursor: saving ? 'not-allowed' : 'pointer',
-          fontFamily: 'Poppins',
-        }}
-      >
-        {saving ? 'Salvando...' : 'Salvar e continuar depois'}
-      </button>
-      </div>
-    </div>
+    </FirstAccessContent>
   );
 }

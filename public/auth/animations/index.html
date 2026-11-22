@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>As expressões do Caipo</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --navy: #091541;
+        --blue: #1e55a8;
+        --yellow: #f8ff87;
+        --muted: #606a85;
+        --paper: #f5f7fb;
+        --line: #e1e7f1;
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-synthesis: none;
+        color: var(--navy);
+        background: var(--paper);
+      }
+
+      * { box-sizing: border-box; }
+      body { margin: 0; }
+      button, a { -webkit-tap-highlight-color: transparent; }
+      a { color: inherit; }
+      button { font: inherit; }
+      a:focus-visible, button:focus-visible {
+        outline: 3px solid var(--blue);
+        outline-offset: 5px;
+      }
+
+      .page { width: min(1160px, calc(100% - 64px)); margin: 0 auto; }
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding: 32px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand { font-size: 18px; font-weight: 650; }
+      .topbar-note { color: var(--muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+      .hero { position: relative; padding: 58px 0 38px; }
+      .eyebrow {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        font-size: 11px;
+        font-weight: 750;
+        letter-spacing: .13em;
+        text-transform: uppercase;
+      }
+      .eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+      h1 { max-width: 750px; margin: 18px 0 16px; font-size: clamp(36px, 5.5vw, 62px); line-height: 1.08; letter-spacing: -.055em; font-weight: 780; }
+      h1 span { position: relative; white-space: nowrap; z-index: 0; }
+      h1 span::before {
+        position: absolute;
+        content: "";
+        z-index: -1;
+        left: -3px;
+        right: -5px;
+        bottom: 2px;
+        height: .31em;
+        background: var(--yellow);
+        transform: rotate(-1.5deg);
+        border-radius: 3px;
+      }
+      .hero p { max-width: 580px; margin: 0; color: var(--muted); font-size: 16px; line-height: 1.65; }
+      .interaction-guide { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 25px; }
+      .interaction-guide p { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; }
+      .interaction-guide svg { flex: 0 0 auto; width: 19px; height: 19px; color: var(--blue); }
+      .play-all { display: inline-flex; align-items: center; gap: 8px; min-height: 41px; padding: 10px 16px; border: 1px solid #173d7a; border-radius: 12px; background: var(--navy); color: #fff; font-size: 12px; font-weight: 650; cursor: pointer; }
+      .play-all:hover { background: var(--blue); }
+      .play-all[hidden] { display: none; }
+      .play-all svg { width: 15px; height: 15px; }
+      .gallery-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; margin: 11px 0 18px; }
+      .gallery-heading h2 { margin: 0; font-size: 13px; font-weight: 700; }
+      .gallery-heading p { margin: 0; color: var(--muted); font-size: 12px; }
+      .reduced-motion-note { display: none; margin: 0 0 20px; padding: 12px 15px; border: 1px solid #d5e1f3; border-radius: 10px; color: var(--blue); background: #edf2fc; font-size: 13px; line-height: 1.6; }
+      .fallback-note { margin: 0 0 20px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+      .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; padding-bottom: 36px; }
+      .card { overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: #fff; box-shadow: 0 5px 18px #09154104; }
+      .stage { position: relative; display: grid; place-items: center; height: 278px; overflow: hidden; background: #edf2fc; }
+      .stage::before {
+        content: "";
+        position: absolute;
+        width: 190px;
+        height: 190px;
+        border: 1px solid #1e55a817;
+        border-radius: 50%;
+      }
+      .stage::after { content: ""; position: absolute; bottom: 23px; width: 112px; height: 9px; background: #0915410a; border-radius: 50%; }
+      .card:nth-child(2) .stage, .card:nth-child(6) .stage { background: #f9fbdc; }
+      .card:nth-child(3) .stage { background: #edf7fa; }
+      .card:nth-child(4) .stage { background: #f3f0fb; }
+      .card:nth-child(5) .stage { background: #fcf0ec; }
+      .number { position: absolute; top: 17px; left: 19px; color: #09154166; font-size: 11px; font-weight: 650; letter-spacing: .08em; }
+      .caipo-playground { position: relative; z-index: 1; display: grid; place-items: center; width: 200px; height: 240px; padding: 0; border: 0; border-radius: 32px; background: transparent; color: inherit; cursor: pointer; touch-action: pan-y; }
+      .caipo-playground:focus-visible { outline-offset: 0; outline-style: dashed; }
+      .caipo-playground > svg { display: block; width: 184px; height: 222px; max-width: 100%; max-height: 100%; overflow: visible; pointer-events: none; }
+      .mascot { position: relative; display: block; width: 184px; height: 222px; object-fit: contain; pointer-events: none; }
+      .replay {
+        display: none;
+        position: absolute;
+        z-index: 2;
+        right: 12px;
+        bottom: 12px;
+        width: 32px;
+        height: 32px;
+        padding: 7px;
+        border: 1px solid #09154112;
+        border-radius: 50%;
+        color: var(--navy);
+        background: #ffffffd9;
+        cursor: pointer;
+      }
+      .replay:hover { background: #fff; border-color: #09154135; }
+      .replay svg { display: block; width: 100%; height: 100%; }
+      .js .replay { display: block; }
+      .details { padding: 22px 23px 20px; }
+      .details h3 { margin: 0 0 7px; font-size: 19px; font-weight: 750; letter-spacing: -.035em; }
+      .description { min-height: 42px; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+      .expression-hint { display: flex; align-items: center; gap: 7px; margin: 13px 0 0; color: var(--blue); font-size: 11px; font-weight: 650; line-height: 1.5; }
+      .expression-hint::before { content: ""; width: 5px; height: 5px; flex: 0 0 auto; border-radius: 50%; background: currentColor; }
+      .downloads { display: flex; align-items: center; gap: 9px; margin-top: 19px; padding-top: 16px; border-top: 1px solid #edf0f5; font-size: 12px; }
+      .downloads span { margin-right: auto; color: #7a8296; font-size: 11px; }
+      .downloads a { border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font-weight: 650; text-decoration: none; }
+      .downloads a:hover { background: #edf2fc; border-color: #c5d3eb; }
+      footer { display: flex; justify-content: space-between; gap: 24px; padding: 23px 0 32px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.6; }
+      footer p { margin: 0; }
+      .live-status { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+      @media (max-width: 900px) {
+        .page { width: min(760px, calc(100% - 40px)); }
+        .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+        .hero { padding-top: 44px; }
+      }
+      @media (max-width: 560px) {
+        .page { width: calc(100% - 32px); }
+        .topbar { padding: 23px 0; }
+        .topbar-note { font-size: 10px; letter-spacing: .04em; }
+        .hero { padding: 38px 0 30px; }
+        h1 { font-size: 42px; }
+        .hero p { font-size: 14px; }
+        .gallery { grid-template-columns: 1fr; gap: 20px; }
+        .gallery-heading { align-items: flex-start; gap: 12px; }
+        .gallery-heading p { max-width: 145px; text-align: right; line-height: 1.5; }
+        .stage { height: 290px; }
+        .description { min-height: 0; }
+        footer { display: block; }
+        footer p + p { margin-top: 7px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .reduced-motion-note { display: block; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div class="brand">Caipo</div>
+        <span class="topbar-note">Coleção de animações</span>
+      </header>
+      <main>
+        <section class="hero" aria-labelledby="page-title">
+          <span class="eyebrow">Expressões originais em movimento</span>
+          <h1 id="page-title">Um Caipo.<br />Muitas <span>emoções.</span></h1>
+          <p>O mesmo Caipo, com mais personalidade. Ele acompanha seus movimentos e reage ao seu toque, preservando os desenhos originais.</p>
+          <div class="interaction-guide">
+            <button class="play-all" type="button" id="play-all" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Brincar com todos</button>
+            <p><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 3 14 10-7 1-3 7z"/><path d="m13 15 4 5"/></svg>Mova o mouse, clique ou toque no Caipo.</p>
+          </div>
+        </section>
+        <div class="gallery-heading">
+          <h2 id="gallery-title">Explore as 6 expressões</h2>
+          <p>Interaja e baixe sua favorita</p>
+        </div>
+        <p class="reduced-motion-note">Movimento reduzido está ativado. Os Caipos ficam parados até você clicar, tocar ou usar Enter/Espaço. Cada interação reproduz um ciclo.</p>
+        <p class="fallback-note" id="fallback-note" hidden>A interação não carregou. Você ainda pode repetir as animações pelos botões e baixar os arquivos SVG e GIF.</p>
+        <section class="gallery" aria-labelledby="gallery-title">
+          <article class="card">
+            <div class="stage">
+              <span class="number" aria-hidden="true">01 /</span>
+              <button class="caipo-playground" type="button" aria-label="Interagir com Caipo: Piscando" aria-describedby="hint-blink"><img class="mascot" src="../caipo-blink.svg" alt="Caipo piscando os dois olhos" width="184" height="222" /></button>
+              <button class="replay" type="button" aria-label="Repetir animação: Piscando" title="Repetir animação"></button>
+            </div>
+            <div class="details">
+              <h3>Piscando</h3>
+              <p class="description">Pisca naturalmente e acompanha seus movimentos com o olhar.</p>
+              <p class="expression-hint" id="hint-blink">Dê um oi: clique para chamar a atenção.</p>
+              <div class="downloads"><span>Baixar animação</span><a href="../caipo-blink.svg" download>SVG</a><a href="../caipo-blink.gif" download>GIF</a></div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="stage">
+              <span class="number" aria-hidden="true">02 /</span>
+              <button class="caipo-playground" type="button" aria-label="Interagir com Caipo: Piscadinha" aria-describedby="hint-wink"><img class="mascot" src="caipo-wink.svg" alt="Caipo piscando um olho e mantendo a piscadinha por alguns segundos" width="184" height="222" /></button>
+              <button class="replay" type="button" aria-label="Repetir animação: Piscadinha" title="Repetir animação"></button>
+            </div>
+            <div class="details">
+              <h3>Piscadinha</h3>
+              <p class="description">Uma piscadinha cúmplice, com pose e um olho fechado por 3 segundos.</p>
+              <p class="expression-hint" id="hint-wink">Toque para ganhar outra piscadinha.</p>
+              <div class="downloads"><span>Baixar animação</span><a href="caipo-wink.svg" download>SVG</a><a href="caipo-wink.gif" download>GIF</a></div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="stage">
+              <span class="number" aria-hidden="true">03 /</span>
+              <button class="caipo-playground" type="button" aria-label="Interagir com Caipo: Choro" aria-describedby="hint-cry"><img class="mascot" src="caipo-cry.svg" alt="Caipo chorando, com uma lágrima que cresce e cai" width="184" height="222" /></button>
+              <button class="replay" type="button" aria-label="Repetir animação: Choro" title="Repetir animação"></button>
+            </div>
+            <div class="details">
+              <h3>Choro</h3>
+              <p class="description">As lágrimas crescem e caem por completo. Depois do soluço, o rostinho se acalma.</p>
+              <p class="expression-hint" id="hint-cry">Faça um carinho: toque no Caipo.</p>
+              <div class="downloads"><span>Baixar animação</span><a href="caipo-cry.svg" download>SVG</a><a href="caipo-cry.gif" download>GIF</a></div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="stage">
+              <span class="number" aria-hidden="true">04 /</span>
+              <button class="caipo-playground" type="button" aria-label="Interagir com Caipo: Dúvida" aria-describedby="hint-confused"><img class="mascot" src="caipo-confused.svg" alt="Caipo inclinando levemente a cabeça, como quem está com dúvida" width="184" height="222" /></button>
+              <button class="replay" type="button" aria-label="Repetir animação: Dúvida" title="Repetir animação"></button>
+            </div>
+            <div class="details">
+              <h3>Dúvida</h3>
+              <p class="description">Olha de um lado para o outro e inclina a cabeça, tentando entender.</p>
+              <p class="expression-hint" id="hint-confused">Mova o mouse e veja quem ele acompanha.</p>
+              <div class="downloads"><span>Baixar animação</span><a href="caipo-confused.svg" download>SVG</a><a href="caipo-confused.gif" download>GIF</a></div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="stage">
+              <span class="number" aria-hidden="true">05 /</span>
+              <button class="caipo-playground" type="button" aria-label="Interagir com Caipo: Raiva" aria-describedby="hint-angry"><img class="mascot" src="caipo-angry.svg" alt="Caipo ficando com raiva" width="184" height="222" /></button>
+              <button class="replay" type="button" aria-label="Repetir animação: Raiva" title="Repetir animação"></button>
+            </div>
+            <div class="details">
+              <h3>Raiva</h3>
+              <p class="description">Enche o peito, dá uma tremidinha e respira para se recompor.</p>
+              <p class="expression-hint" id="hint-angry">Cutucou? Toque para ver a reação.</p>
+              <div class="downloads"><span>Baixar animação</span><a href="caipo-angry.svg" download>SVG</a><a href="caipo-angry.gif" download>GIF</a></div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="stage">
+              <span class="number" aria-hidden="true">06 /</span>
+              <button class="caipo-playground" type="button" aria-label="Interagir com Caipo: Susto" aria-describedby="hint-surprised"><img class="mascot" src="caipo-surprised.svg" alt="Caipo levando um susto" width="184" height="222" /></button>
+              <button class="replay" type="button" aria-label="Repetir animação: Susto" title="Repetir animação"></button>
+            </div>
+            <div class="details">
+              <h3>Susto</h3>
+              <p class="description">Um pulinho de susto, uma balançada e o alívio de voltar ao chão.</p>
+              <p class="expression-hint" id="hint-surprised">Surpresa! Clique para assustar de novo.</p>
+              <div class="downloads"><span>Baixar animação</span><a href="caipo-surprised.svg" download>SVG</a><a href="caipo-surprised.gif" download>GIF</a></div>
+            </div>
+          </article>
+        </section>
+        <p id="replay-status" class="live-status" role="status" aria-live="polite"></p>
+      </main>
+      <footer>
+        <p>Desenhos originais preservados para as páginas de autenticação do Caipo.</p>
+        <p>Galeria interativa · SVG para a web · GIF para compartilhar</p>
+      </footer>
+    </div>
+    <script type="module">
+      (() => {
+        document.documentElement.classList.add('js');
+        const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+        const replayIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7"/><path d="M4 4v6h6"/></svg>';
+        const status = document.getElementById('replay-status');
+        const fallbackNote = document.getElementById('fallback-note');
+        const entries = [];
+        document.querySelectorAll('.replay').forEach((button) => {
+          const card = button.closest('.card');
+          const host = card.querySelector('.caipo-playground');
+          const image = card.querySelector('.mascot');
+          const title = card.querySelector('h3').textContent;
+          const originalSource = image.getAttribute('src');
+          const gifSource = card.querySelector('a[href$=".gif"]').getAttribute('href');
+          let controller;
+          let fallbackTimer;
+          button.innerHTML = replayIcon;
+          const announce = () => { status.textContent = `Caipo ${title}: animação iniciada.`; };
+          const fallbackReplay = () => {
+            clearTimeout(fallbackTimer);
+            image.src = `${motionPreference.matches ? gifSource : originalSource}?replay=${Date.now()}`;
+            if (motionPreference.matches) fallbackTimer = setTimeout(() => { image.src = originalSource; }, 7600);
+            announce();
+          };
+          const replay = () => {
+            if (!controller) { fallbackReplay(); return; }
+            Promise.resolve(controller.replay()).catch(() => {
+              controller.destroy();
+              controller = undefined;
+              host.replaceChildren(image);
+              fallbackReplay();
+            });
+          };
+          host.addEventListener('click', () => { if (!controller) fallbackReplay(); });
+          button.addEventListener('click', replay);
+          entries.push({ host, originalSource, title, announce, replay, attach(value) { controller = value; } });
+          motionPreference.addEventListener('change', () => {
+            clearTimeout(fallbackTimer);
+            image.src = originalSource;
+          });
+        });
+        const playAll = document.getElementById('play-all');
+        playAll.hidden = false;
+        playAll.addEventListener('click', () => {
+          entries.forEach((entry) => entry.replay());
+          status.textContent = 'As seis expressões do Caipo estão animadas.';
+        });
+        import('./caipo-interactive.js').then(({ attachCaipo }) => {
+          entries.forEach(async (entry) => {
+            try {
+              entry.attach(await attachCaipo(entry.host, { src: entry.originalSource, label: entry.title, onActivate: entry.announce }));
+            } catch {
+              // The original image and download links also work without interactive SVG loading.
+              fallbackNote.hidden = false;
+            }
+          });
+        }).catch(() => {
+          // Keep image-only replay available when the interactive module cannot load.
+          fallbackNote.hidden = false;
+        });
+      })();
+    </script>
+  </body>
+</html>

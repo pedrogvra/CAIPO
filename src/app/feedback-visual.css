@@ -1,0 +1,55 @@
+.caipo-spinner { display: grid; min-height: 76px; min-width: 0; place-items: center; color: var(--caipo-link, #1e55a8); }
+.caipo-spinner > [aria-hidden] { width: 28px; height: 28px; border: 3px solid var(--caipo-border, #dce6f3); border-top-color: currentColor; border-radius: 50%; }
+.caipo-spinner-page { min-height: min(360px, 60dvh); }
+.caipo-spinner-inline { min-height: 46px; }
+.caipo-spinner-inline > [aria-hidden] { width: 22px; height: 22px; }
+.study-navigation-progress { position: fixed; z-index: 120; inset: 0 0 auto; height: 3px; overflow: hidden; pointer-events: none; }
+.study-navigation-progress::before { content: ''; display: block; width: 35%; height: 100%; background: var(--caipo-yellow, #ffde68); }
+
+.caipo-skeleton { --skeleton-fill: color-mix(in srgb, var(--caipo-link, #1e55a8) 15%, var(--caipo-surface, #fff)); min-width: 0; }
+.caipo-skeleton-content, .caipo-skeleton-panel { display: grid; min-width: 0; gap: 14px; }
+.caipo-skeleton-block { display: block; width: var(--skeleton-width, 100%); max-width: 100%; height: var(--skeleton-height, 15px); border-radius: 8px; background: var(--skeleton-fill); }
+.caipo-skeleton-page { width: 100%; max-width: 977px; padding-block: 8px; margin-inline: auto; }
+.caipo-skeleton-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.caipo-skeleton-panel { align-content: start; padding: 20px; border: 1px solid var(--caipo-border, #dce6f3); border-radius: 15px; background: var(--caipo-surface, #fff); }
+.caipo-skeleton-inicio .caipo-skeleton-columns { grid-template-areas: 'welcome welcome' 'frequency schedule' 'focus schedule'; }
+.caipo-skeleton-welcome { grid-area: welcome; min-height: 194px; }
+.caipo-skeleton-schedule { grid-area: schedule; align-self: stretch; }
+.caipo-skeleton-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; border-block-end: 1px solid var(--caipo-border, #dce6f3); }
+.caipo-skeleton-clock { justify-items: center; }
+.caipo-skeleton-acesso { max-width: 480px; margin: auto; padding: 18px; }
+.auth-shell .caipo-skeleton { --skeleton-fill: color-mix(in srgb, var(--access-muted) 30%, var(--access-field)); }
+
+@media (max-width: 767px) {
+  .caipo-skeleton-columns { grid-template-columns: minmax(0, 1fr); }
+  .caipo-skeleton-panel { padding: 16px; }
+}
+@media (768px <= width < 1024px) {
+  .caipo-skeleton-inicio .caipo-skeleton-columns { grid-template-areas: 'welcome welcome' 'frequency focus' 'schedule schedule'; }
+}
+@media (max-width: 767px) {
+  .caipo-skeleton-inicio .caipo-skeleton-columns { grid-template-areas: 'welcome' 'frequency' 'schedule' 'focus'; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .study-navigation-progress::before { animation: caipo-navigation-progress 1s ease-in-out infinite; }
+  .caipo-spinner > [aria-hidden] { animation: caipo-spin 780ms linear infinite; }
+  .caipo-skeleton-content { animation: caipo-skeleton-pulse 1.35s ease-in-out 3; }
+  :where(.app-main, .study-chrome) :where(button, a[class]) {
+    transition: scale 140ms ease-out, translate 140ms ease-out, background-color 160ms ease-out, color 160ms ease-out, border-color 160ms ease-out;
+  }
+  :where(.app-main, .study-chrome) :where(button:enabled, a[class]):active { scale: .975; }
+  :where(.app-main, .study-chrome) dialog[open] { animation: caipo-dialog-in 180ms ease-out; }
+  .caipo-theme-art { animation: caipo-theme-in 200ms ease-out; }
+  .caipo-content-in { animation: caipo-content-in 200ms ease-out; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :where(.app-main, .study-chrome) :where(button:enabled, .home-action-yellow):hover { translate: 0 -1px; }
+}
+
+@keyframes caipo-spin { to { transform: rotate(360deg); } }
+@keyframes caipo-navigation-progress { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@keyframes caipo-skeleton-pulse { 50% { opacity: .66; } }
+@keyframes caipo-dialog-in { from { opacity: .35; scale: .98; } to { opacity: 1; scale: 1; } }
+@keyframes caipo-theme-in { from { opacity: .6; scale: .94; } to { opacity: 1; scale: 1; } }
+@keyframes caipo-content-in { from { opacity: .55; translate: 0 4px; } to { opacity: 1; translate: 0; } }

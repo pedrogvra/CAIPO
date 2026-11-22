@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 544.969 369.859" style="fill-rule:evenodd;clip-rule:evenodd">
+<style>
+  .caipo-eyes {
+    transform-box: view-box;
+    transform-origin: 105.689px 153px;
+    animation: caipo-blink 7200ms ease-in-out infinite;
+  }
+  .caipo-eyelids {
+    opacity: 0;
+    animation: caipo-eyelids 7200ms ease-in-out infinite;
+  }
+  @keyframes caipo-blink {
+    0.00000% { transform: scaleY(1); }
+    29.16667% { transform: scaleY(1); }
+    30.41667% { transform: scaleY(0); }
+    30.97222% { transform: scaleY(0); }
+    32.50000% { transform: scaleY(1); }
+    73.47222% { transform: scaleY(1); }
+    74.72222% { transform: scaleY(0); }
+    75.27778% { transform: scaleY(0); }
+    76.80556% { transform: scaleY(1); }
+    78.88889% { transform: scaleY(1); }
+    80.13889% { transform: scaleY(0); }
+    80.69444% { transform: scaleY(0); }
+    82.22222% { transform: scaleY(1); }
+    100.00000% { transform: scaleY(1); }
+  }
+  @keyframes caipo-eyelids {
+    0.00000% { opacity: 0; }
+    29.16667% { opacity: 0; }
+    30.41667% { opacity: 1; }
+    30.97222% { opacity: 1; }
+    32.50000% { opacity: 0; }
+    73.47222% { opacity: 0; }
+    74.72222% { opacity: 1; }
+    75.27778% { opacity: 1; }
+    76.80556% { opacity: 0; }
+    78.88889% { opacity: 0; }
+    80.13889% { opacity: 1; }
+    80.69444% { opacity: 1; }
+    82.22222% { opacity: 0; }
+    100.00000% { opacity: 0; }
+  }
+</style><style>
+  .study-blink { clip-path: inset(-3px -3px calc(100% + 3px) -3px) fill-box; animation: study-blink 7200ms ease-in-out infinite; }
+  @keyframes study-blink { 0.00000% { clip-path: inset(-3px -3px calc(100% + 3px) -3px) fill-box; }
+29.16667% { clip-path: inset(-3px -3px calc(100% + 3px) -3px) fill-box; }
+30.41667% { clip-path: inset(-3px -3px -3px -3px) fill-box; }
+30.97222% { clip-path: inset(-3px -3px -3px -3px) fill-box; }
+32.50000% { clip-path: inset(-3px -3px calc(100% + 3px) -3px) fill-box; }
+73.47222% { clip-path: inset(-3px -3px calc(100% + 3px) -3px) fill-box; }
+74.72222% { clip-path: inset(-3px -3px -3px -3px) fill-box; }
+75.27778% { clip-path: inset(-3px -3px -3px -3px) fill-box; }
+76.80556% { clip-path: inset(-3px -3px calc(100% + 3px) -3px) fill-box; }
+78.88889% { clip-path: inset(-3px -3px calc(100% + 3px) -3px) fill-box; }
+80.13889% { clip-path: inset(-3px -3px -3px -3px) fill-box; }
+80.69444% { clip-path: inset(-3px -3px -3px -3px) fill-box; }
+82.22222% { clip-path: inset(-3px -3px calc(100% + 3px) -3px) fill-box; }
+100.00000% { clip-path: inset(-3px -3px calc(100% + 3px) -3px) fill-box; } }
+</style><g class="study-blink"><defs>
+  <path id="feature-silhouette" d="M293.951 113.511C291.766 109.311 291.113 103.985 292.523 98.6433C292.943 97.0438 293.54 95.4958 294.302 94.0276C298.188 86.5556 305.9 82.3201 313.222 84.2533C321.942 86.5554 326.827 96.7416 324.123 106.985C323.853 108.011 323.511 109.016 323.1 109.993C323.632 110.087 324.151 110.197 324.659 110.324C325.003 110.41 325.341 110.503 325.673 110.603C325.872 110.763 326.02 110.978 326.099 111.221C326.179 111.464 326.186 111.725 326.119 111.971C326.053 112.218 325.916 112.44 325.726 112.611C325.535 112.781 325.3 112.893 325.047 112.931C324.725 112.846 324.401 112.768 324.075 112.697L323.957 112.672C323.291 112.532 322.62 112.418 321.945 112.333C319.813 112.062 317.518 112.039 315.14 112.289C313.399 112.473 311.676 112.792 309.984 113.243C307.998 113.767 306.065 114.473 304.21 115.354C303.218 115.826 302.253 116.353 301.32 116.932C300.33 117.545 299.383 118.224 298.485 118.965C297.967 118.571 297.474 118.145 297.011 117.689C295.795 116.492 294.766 115.08 293.95 113.511L293.951 113.511Z M231.276 88.7389C232.439 87.8936 233.725 87.2317 235.089 86.7762C241.342 84.6856 248.191 87.2415 252.736 92.6928C253.421 93.5169 254.044 94.3915 254.599 95.3091C255.453 96.7252 256.148 98.2316 256.671 99.8008C258.422 105.041 258.113 110.397 256.203 114.73C255.49 116.348 254.553 117.823 253.418 119.096C252.985 119.582 252.521 120.039 252.029 120.464C251.085 119.783 250.096 119.167 249.069 118.619C248.1 118.102 247.103 117.638 246.083 117.231C244.025 116.412 241.89 115.801 239.71 115.407C238.147 115.119 236.566 114.942 234.979 114.878C232.59 114.782 230.301 114.953 228.191 115.361C227.484 115.497 226.782 115.665 226.09 115.862C225.765 115.955 225.447 116.053 225.135 116.158C224.88 116.136 224.638 116.04 224.437 115.882C224.236 115.724 224.086 115.511 224.004 115.269C223.922 115.027 223.912 114.767 223.975 114.519C224.038 114.272 224.172 114.048 224.36 113.875C225.187 113.567 226.032 113.309 226.889 113.1C226.416 112.152 226.01 111.171 225.674 110.165C222.862 101.749 225.365 93.0311 231.277 88.7402L231.276 88.7389Z" stroke-width="4" stroke-linejoin="round" />
+  <clipPath id="study-light">
+    <path d="M352.088 92.123L200.37 208.423L401.516 292.74L429.797 130.185L352.088 92.123Z" />
+  </clipPath>
+  <linearGradient id="light" gradientUnits="userSpaceOnUse" x1="388.564" y1="111.418" x2="326.978" y2="231.682">
+    <stop stop-color="#fff4cd" />
+    <stop offset="1" stop-color="#99927b" stop-opacity="0" />
+  </linearGradient>
+</defs>
+<use href="#feature-silhouette" fill="#fff" stroke="#fff" />
+<use href="#feature-silhouette" fill="url(#light)" stroke="url(#light)" opacity=".25" clip-path="url(#study-light)" /></g><g transform="matrix(.721404 -.023299 .023265 .721579 195.29379 6.82577)"><g class="caipo-eyelids" fill="none" stroke="#1E55A8" stroke-width="3.6" stroke-linecap="round">
+  <path d="M37 149 C48 157 64 157 77 149"/>
+  <path d="M134 149 C146 157 163 157 175 149"/>
+</g></g>
+</svg>

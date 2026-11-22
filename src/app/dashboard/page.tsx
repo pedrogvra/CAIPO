@@ -1,246 +1,233 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/contexts/AuthContext';
-import HeaderUsuario from '@/components/layout/HeaderUsuario';
+import Link from 'next/link';
 import Image from 'next/image';
-import caipoBoneco from '../../../assets/Caipo boneco.svg';
-import touchIcon from '../../../assets/icons/toque.svg';
+import { useAuth } from '@/contexts/AuthContext';
+import { useTutorialCaipo } from '@/components/tutorial/TutorialCaipoProvider';
+import TutorialIntro from '@/components/tutorial/TutorialIntro';
+import { BlocoSkeleton, SkeletonConteudo, SkeletonPagina, Spinner } from '@/components/layout/Carregamento';
+import { useDataLocal } from '@/hooks/useDataLocal';
+import { resumoDoDia } from '@/lib/cronograma-dia';
+import { dataLocalIso, chaveEstudo, type CronogramaDia } from '@/lib/cronograma-acompanhamento';
+import { CRONOGRAMA_TUTORIAL, cronogramaDiaTutorial } from '@/lib/tutorial-exemplos';
+import './dashboard.css';
 
-interface OfensivaData { streak_atual: number; maior_streak: number; frequencia_ativa: boolean; }
+interface OfensivaData { streak_atual: number; frequencia_ativa: boolean; }
 interface CronogramaData {
   id: string;
   nome: string;
   dias_disponiveis?: number[];
-  sessoes: Array<{ materia: string; dia_semana: number; horario_inicio: string; horario_fim: string; tipo?: string | null }>;
+  sessoes: Array<{ id?: string; materia: string; dia_semana: number; horario_inicio: string; horario_fim: string; tipo?: string | null }>;
 }
-interface PomodoroConfigData { tempo_foco: number; }
+interface DashboardSummary {
+  error?: string;
+  ofensiva?: OfensivaData & { error?: string };
+  cronograma?: { cronograma?: CronogramaData | null; error?: string; questionario_pendente?: boolean };
+  config?: { config?: { tempo_foco: number }; error?: string; questionario_pendente?: boolean };
+}
 
-const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const dateFormatter = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+function formatarData(data: Date) {
+  const dataFormatada = dateFormatter.format(data).replace('-feira,', ',');
+  return dataFormatada.charAt(0).toUpperCase() + dataFormatada.slice(1);
+}
 
 export default function DashboardPage() {
   const router = useRouter();
+  const tutorial = useTutorialCaipo();
   const { usuario, loading, questionarioStatus, refreshQuestionario } = useAuth();
-  const [ofensiva, setOfensiva] = useState<OfensivaData>({ streak_atual: 0, maior_streak: 0, frequencia_ativa: false });
-  const [cronograma, setCronograma] = useState<CronogramaData | null>(null);
-  const [pomConfig, setPomConfig] = useState<PomodoroConfigData>({ tempo_foco: 25 });
+  const [resumo, setResumo] = useState<{ usuarioId: string; data: string; summary: DashboardSummary; planoDoDia: CronogramaDia | null } | null>(null);
+  const [summaryError, setSummaryError] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const dataLocal = useDataLocal();
+  const dia = dataLocal ? dataLocalIso(dataLocal) : null;
+  const usuarioId = usuario?.id;
+  const dadosAtuais = resumo?.usuarioId === usuarioId && resumo?.data === dia ? resumo : null;
+  const demonstracao = tutorial?.demonstracao === 'inicio';
+  const summary: DashboardSummary | undefined = demonstracao ? {
+    ofensiva: { streak_atual: 3, frequencia_ativa: true },
+    cronograma: { cronograma: CRONOGRAMA_TUTORIAL },
+    config: { config: { tempo_foco: 25 } },
+  } : dadosAtuais?.summary;
+
+  const carregarResumo = useCallback(async (signal?: AbortSignal) => {
+    if (!usuarioId || !dia || signal?.aborted) return;
+    setSummaryLoading(true);
+    setSummaryError(false);
+    try {
+      const [response, planoDoDia] = await Promise.all([
+        fetch('/api/dashboard/summary', { cache: 'no-store', signal, headers: { 'x-time-zone': Intl.DateTimeFormat().resolvedOptions().timeZone } }),
+        fetch('/api/cronograma/dia?data=' + dia, { cache: 'no-store', signal })
+          .then(async resposta => {
+            if (!resposta.ok) return null;
+            const plano = await resposta.json() as CronogramaDia;
+            return plano.data === dia && Array.isArray(plano.itens) ? plano : null;
+          }).catch(() => null),
+      ]);
+      if (!response.ok) throw new Error('Não foi possível carregar o resumo.');
+      const data: DashboardSummary = await response.json();
+      if (data.error) throw new Error(data.error);
+      if (signal?.aborted) return;
+      setResumo({ usuarioId, data: dia, summary: data, planoDoDia });
+    } catch (error) {
+      if (signal?.aborted) return;
+      console.error('Erro ao carregar dados do dashboard:', error);
+      setSummaryError(true);
+    } finally {
+      if (!signal?.aborted) setSummaryLoading(false);
+    }
+  }, [usuarioId, dia]);
 
   useEffect(() => {
-    if (!loading && !usuario) router.push('/login');
+    if (!loading && !usuario) router.replace('/login');
   }, [usuario, loading, router]);
 
   useEffect(() => {
-    if (!usuario) return;
-    fetch('/api/dashboard/summary').then(r => r.json()).then(d => {
-      if (d.ofensiva?.streak_atual !== undefined) setOfensiva(d.ofensiva);
-      if (d.cronograma?.cronograma) setCronograma(d.cronograma.cronograma);
-      if (d.config?.config) setPomConfig(d.config.config);
-    }).catch((error) => console.error('Erro ao carregar dados do dashboard:', error));
-  }, [usuario]);
+    if (!usuarioId || !dia || demonstracao) return;
+    let cancelado = false, pedido: AbortController | null = null;
+    const atualizar = () => {
+      if (cancelado || document.visibilityState !== 'visible') return;
+      pedido?.abort();pedido = new AbortController();void carregarResumo(pedido.signal);
+    };
+    const aoRegistrarFoco = (event: Event) => {
+      if ((event as CustomEvent<{ usuarioId?: string }>).detail?.usuarioId === usuarioId) atualizar();
+    };
+    void Promise.resolve().then(atualizar);
+    window.addEventListener('focus', atualizar);
+    document.addEventListener('visibilitychange', atualizar);
+    window.addEventListener('caipo:foco-registrado', aoRegistrarFoco);
+    return () => {
+      cancelado = true;pedido?.abort();window.removeEventListener('focus', atualizar);
+      document.removeEventListener('visibilitychange', atualizar);
+      window.removeEventListener('caipo:foco-registrado', aoRegistrarFoco);
+    };
+  }, [usuarioId, dia, demonstracao, carregarResumo]);
 
-  if (loading || !usuario) return (
-    <div className="page-loading" style={{ minHeight: '100vh', background: '#091541', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <div style={{ color: 'white', fontSize: 24, fontFamily: 'Poppins', fontWeight: 600 }}>Carregando...</div>
-    </div>
-  );
+  if (loading || !usuario) return <SkeletonPagina pagina="inicio" />;
 
-  const primeiroNome = usuario.nome?.split(' ')[0] || 'Usuário';
+  if (tutorial?.introducao) return <TutorialIntro {...tutorial.introducao} />;
+
+  const primeiroNome = usuario.nome?.trim().split(/\s+/)[0] || 'Usuário';
+  const ofensiva = summary?.ofensiva;
+  const frequenciaAtiva = ofensiva?.frequencia_ativa === true;
+  const dias = ofensiva && !ofensiva.error ? ofensiva.streak_atual : null;
+  const cronograma = summary?.cronograma?.cronograma;
+  const tempoFoco = summary?.config?.config?.tempo_foco;
+  const carregandoResumo = summaryLoading && !summary;
+  const pendente = questionarioStatus === 'pendente';
+  const falhaParcial = Boolean(ofensiva?.error || (summary?.cronograma?.error && !summary.cronograma.questionario_pendente) || (summary?.config?.error && !summary.config.questionario_pendente));
+  const hoje = cronograma && dataLocal ? resumoDoDia(cronograma.sessoes, dataLocal) : null;
+  const planoDoDia = demonstracao && dia ? cronogramaDiaTutorial(dia) : dadosAtuais?.planoDoDia;
+  const sessoesComProgresso = planoDoDia?.itens.filter(item => item.disponivel) ?? [];
+  const atividadesFixas = hoje?.sessoes.filter(sessao => sessao.tipo === 'atividade_fixa' || sessao.tipo === 'pausa') ?? [];
+  const proximaSessao = sessoesComProgresso.find(item => item.status !== 'concluido');
+  const materiaProxima = proximaSessao?.materia ?? (!planoDoDia ? hoje?.sessoes.find(sessao => !['pausa', 'atividade_fixa'].includes(sessao.tipo ?? ''))?.materia : undefined);
+  const destinoEstudo = proximaSessao
+    ? `/pomodoro?${new URLSearchParams({ sessao: proximaSessao.sessao_id, data: proximaSessao.data_original })}`
+    : '/pomodoro';
+  const sessoes = planoDoDia ? [
+    ...sessoesComProgresso.map(sessao => ({
+      id: chaveEstudo(sessao), materia: sessao.materia, tipo: sessao.tipo, inicio: sessao.horario_inicio, fim: sessao.horario_fim,
+      status: sessao.status === 'concluido' ? 'Concluída' : sessao.status === 'em_andamento' ? 'Em andamento' : sessao === proximaSessao ? 'A seguir' : 'Planejada',
+    })),
+    ...atividadesFixas.map((sessao, index) => ({
+      id: sessao.id ?? `fixa-${index}`, materia: sessao.materia, tipo: sessao.tipo, inicio: sessao.horario_inicio, fim: sessao.horario_fim, status: '',
+    })),
+  ].sort((a, b) => a.inicio.localeCompare(b.inicio)) : hoje?.sessoes.map((sessao, index) => ({
+    id: sessao.id ?? `sessao-${index}`, materia: sessao.materia, tipo: sessao.tipo, inicio: sessao.horario_inicio, fim: sessao.horario_fim,
+    status: '',
+  })) ?? [];
 
   return (
-    <div className="dashboard-page" style={{
-      height: 'auto',
-      background: '#091541',
-      display: 'flex',
-      flexWrap: 'wrap',
-      alignItems: 'stretch',
-      paddingTop: 0,
-      paddingBottom: 0,
-      paddingRight: 0,
-      paddingLeft: 0,
-      gap: 'var(--page-padding)',
-      fontFamily: 'Poppins',
-      overflow: 'visible',
-    }}>
-      <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 16, overflow: 'visible' }}>
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <HeaderUsuario />
-        </div>
-
-        {/* Card Boas-vindas */}
-        <div className="dashboard-welcome" style={{
-          background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-          boxShadow: '6px 6px 10.6px rgba(0, 0, 0, 0.25)',
-          borderRadius: 25,
-          padding: '20px 24px',
-          position: 'relative',
-          minHeight: 160,
-          overflow: 'hidden',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 16,
-        }}>
-          <div className="dashboard-welcome-copy">
-            <div style={{ fontSize: 40, fontWeight: 600, color: 'white', lineHeight: '1.2' }}>
-              Seja bem-vindo,
-            </div>
-            <div style={{ fontSize: 40, fontWeight: 600, color: '#FFDE68', lineHeight: '1.2' }}>
-              {primeiroNome}!
-            </div>
-            <div style={{ fontSize: 32, fontWeight: 600, color: 'white', marginTop: 16 }}>
-              vamos estudar?
-            </div>
-          </div>
-          <Image src={caipoBoneco} alt="Caipo" width={120} height={120} style={{ objectFit: 'contain' }} />
-        </div>
-
-        {/* Cards inferiores */}
-        <div className="dashboard-lower-cards" style={{ display: 'flex', gap: 16, flex: 1, flexWrap: 'wrap', alignItems: 'stretch' }}>
-          {/* Card Frequência */}
-          <div className="dashboard-frequency-card" style={{
-            flex: '1 1 300px',
-            minWidth: 0,
-            background: 'linear-gradient(45deg, #1E55A8 32%, #0C3067 100%)',
-            boxShadow: '6px 6px 10.6px rgba(0, 0, 0, 0.25)',
-            borderRadius: 20,
-              padding: '13px 18px',
-            cursor: 'pointer',
-            position: 'relative',
-              minHeight: 180,
-              overflow: 'visible',
-          }}
-          onClick={() => router.push('/frequencia')}
-          >
-            <div style={{ fontSize: 24, fontWeight: 600 }}>
-              <span style={{ color: 'white' }}>Frequência </span>
-              <span style={{ color: ofensiva.frequencia_ativa ? '#FFDE68' : 'rgba(255,255,255,0.75)' }}>
-                {ofensiva.frequencia_ativa ? 'ativada' : 'desativada'}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'flex-end', marginTop: 8 }}>
-              <span style={{ color: '#FFDE68', fontSize: 80, fontWeight: 600, lineHeight: 1 }}>
-                {ofensiva.streak_atual}
-              </span>
-              <span style={{ color: '#FFDE68', fontSize: 32, fontWeight: 600, marginLeft: 8, marginBottom: 1 }}>
-                {ofensiva.streak_atual === 1 ? 'dia' : 'dias'}
-              </span>
-            </div>
-          </div>
-
-          {/* Card Cronograma */}
-          <div className="dashboard-schedule-card" style={{
-            flex: '1 1 300px',
-            minWidth: 0,
-            background: '#1E55A8',
-            boxShadow: '6px 6px 10.6px rgba(0, 0, 0, 0.25)',
-            borderRadius: 20,
-              padding: '13px 18px',
-            cursor: 'pointer',
-            overflow: 'hidden',
-            
-          }}
-          onClick={() => router.push('/cronograma')}
-          >
-            <div style={{ color: '#FFDE68', fontSize: 24, fontWeight: 600, marginBottom: 8 }}>
-              Seu último cronograma
-            </div>
-            <div style={{
-              background: 'white',
-              borderRadius: 12,
-              padding: 12,
-              minHeight: 120,
-            }}>
-              {cronograma ? (
-                <div>
-                  <div style={{ fontWeight: 700, color: '#091541', marginBottom: 8, fontSize: 14 }}>{cronograma.nome}</div>
-                  <div className="dashboard-schedule-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, fontSize: 11 }}>
-                    {(cronograma.dias_disponiveis && cronograma.dias_disponiveis.length > 0
-                      ? [...new Set(cronograma.dias_disponiveis)].sort((a, b) => a - b)
-                      : [0, 1, 2, 3, 4, 5, 6]
-                    ).map((dia, index) => (
-                      <div className="dashboard-schedule-day" key={`${dia}-${index}`} style={{ textAlign: 'center' }}>
-                        <div style={{ fontWeight: 700, color: '#1E55A8', marginBottom: 4 }}>{DIAS[dia] ?? `Dia ${dia + 1}`}</div>
-                        {cronograma.sessoes.filter(s => s.dia_semana === dia).slice(0, 2).map((s, j) => (
-                          <div className="dashboard-schedule-session" key={`${s.materia}-${s.horario_inicio}-${j}`} style={{
-                            background: '#1E55A8',
-                            color: 'white',
-                            borderRadius: 4,
-                            padding: '2px 4px',
-                            marginBottom: 2,
-                            fontSize: 10,
-                          }}>
-                            {s.materia.slice(0, 6)}
-                          </div>
-                        ))}
-                        {cronograma.sessoes.filter(s => s.dia_semana === dia).length === 0 && (
-                          <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: 10 }}>–</div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div style={{ color: '#B4B4B4', fontSize: 14, fontWeight: 600, textAlign: 'center', paddingTop: 24 }}>
-                  Crie seu primeiro cronograma
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Card Pomodoro */}
-        <div className="dashboard-pomodoro-card" style={{
-          background: 'linear-gradient(180deg, #F8FF87 0%, #FFDE68 100%)',
-          boxShadow: '6px 6px 10.6px rgba(0, 0, 0, 0.25)',
-          borderRadius: 20,
-          padding: '13px 18px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}>
-          <div>
-            {questionarioStatus === 'pendente' && (
-              <div style={{ marginBottom: 12, padding: '12px 16px', borderRadius: 16, background: '#091541', color: '#FFDE68', fontWeight: 600 }}>
-                Responda ao questionário inicial para liberar o cronograma e o Pomodoro. <button onClick={() => router.push('/questionario')} style={{ marginLeft: 8, color: '#FFFFFF', textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer' }}>Abrir questionário</button>
-              </div>
-            )}
-            {questionarioStatus === 'erro' && (
-              <div role="alert" style={{ marginBottom: 12, padding: '12px 16px', borderRadius: 16, background: '#091541', color: '#FFDE68', fontWeight: 600 }}>
-                Não foi possível verificar o questionário. <button onClick={() => void refreshQuestionario()} style={{ marginLeft: 8, color: '#FFFFFF', textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer' }}>Tentar novamente</button>
-              </div>
-            )}
-            <div style={{ color: '#091541', fontSize: 24, fontWeight: 600 }}>Pomodoro</div>
-            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-              <span style={{ color: '#091541', fontSize: 80, fontWeight: 600, lineHeight: 1 }}>
-                {String(pomConfig.tempo_foco).padStart(2, '0')}:00
-              </span>
-              <span style={{ color: '#091541', fontSize: 32, fontWeight: 600, marginLeft: 8, marginBottom: 8 }}>
-                min
-              </span>
-            </div>
-          </div>
-          <button
-            onClick={() => router.push('/pomodoro')}
-            style={{
-              width: 100,
-              height: 100,
-              borderRadius: '50%',
-              background: 'white',
-              boxShadow: '4px 4px 5.5px rgba(0, 0, 0, 0.25)',
-              border: 'none',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Image src={touchIcon} alt="Abrir Pomodoro" width={40} height={48} style={{ filter: 'brightness(0) saturate(100%) invert(8%) sepia(34%) saturate(1367%) hue-rotate(183deg) brightness(96%) contrast(99%)' }} />
+    <div className="dashboard-page home-page caipo-content-in" inert={demonstracao}>
+      {!demonstracao && (summaryError || falhaParcial) && (
+        <div className="home-notice" role="alert">
+          <span>Não foi possível carregar todos os seus dados.</span>
+          <button type="button" disabled={summaryLoading} onClick={() => void carregarResumo()}>
+            {summaryLoading ? 'Carregando...' : 'Tentar novamente'}
           </button>
         </div>
-      </div>
+      )}
+      {pendente && (
+        <div className="home-notice">
+          <span>Responda ao questionário inicial para liberar o cronograma e o Pomodoro.</span>
+          <Link href="/questionario">Abrir questionário</Link>
+        </div>
+      )}
+      {questionarioStatus === 'erro' && (
+        <div className="home-notice" role="alert">
+          <span>Não foi possível verificar o questionário.</span>
+          <button type="button" onClick={() => void refreshQuestionario()}>Tentar novamente</button>
+        </div>
+      )}
+
+
+      <section data-tutorial="inicio-resumo" className="home-grid" aria-label="Resumo dos seus estudos" aria-busy={carregandoResumo}>
+        <section className="home-welcome" aria-labelledby="welcome-title">
+          <div className="home-greeting">
+            <p>Seja bem-vinda,</p>
+            <h1 id="welcome-title" title={primeiroNome}>{primeiroNome}!</h1>
+            <p>Vamos estudar?</p>
+          </div>
+          <Link className="home-action home-action-yellow" href={pendente ? '/questionario' : destinoEstudo}>
+            <span>{pendente ? 'Abrir questionário' : materiaProxima ? `Começar ${materiaProxima}` : 'Abrir Pomodoro'}</span>
+          </Link>
+        </section>
+
+        <Link href="/frequencia" className={`home-frequency${frequenciaAtiva ? '' : ' home-frequency--inactive'}`}
+          aria-labelledby="home-frequency-title" aria-describedby={dias !== null ? 'home-frequency-streak' : undefined}>
+          <div className="home-frequency-content">
+            <h2 id="home-frequency-title">Frequência {dias !== null && <span>{frequenciaAtiva ? 'ativada' : 'desativada'}</span>}</h2>
+            {carregandoResumo ? <SkeletonConteudo label="Carregando sequência"><BlocoSkeleton largura="88px" altura="38px" /></SkeletonConteudo>
+              : <div id="home-frequency-streak" className="home-streak" data-digits={Math.min(4, String(dias ?? '').length)}>
+                <strong>{dias ?? '—'}</strong>{dias !== null && <> <span>{dias === 1 ? 'dia' : 'dias'}</span></>}
+              </div>}
+          </div>
+          {dias !== null && (
+            <Image className="home-frequency-mascot" src={frequenciaAtiva ? '/dashboard/caipo-wink.svg' : '/dashboard/caipo-cry.svg'}
+              alt="" width={337} height={383} unoptimized />
+          )}
+        </Link>
+
+        <section className="home-pomodoro" aria-labelledby="home-pomodoro-title">
+          <h2 id="home-pomodoro-title">Pomodoro</h2>
+          {carregandoResumo ? <SkeletonConteudo label="Carregando tempo de foco"><BlocoSkeleton largura="100px" altura="38px" /></SkeletonConteudo>
+            : <p className="home-focus-duration" data-digits={String(tempoFoco ?? '').length}><strong>{tempoFoco ?? '—'}</strong><span>min</span></p>}
+          <Link className="home-action home-pomodoro-link" href="/pomodoro" aria-label="Abrir Pomodoro">
+            <span>Abrir Pomodoro</span>
+            <Image src="/design-caipo/play.svg" alt="" width={119} height={121} />
+          </Link>
+        </section>
+
+        <section className="home-schedule" aria-labelledby="home-schedule-title">
+          <h2 id="home-schedule-title">Cronograma<span> do dia</span></h2>
+          <div className="home-schedule-surface">
+            {dataLocal && <p className="home-schedule-date">{formatarData(dataLocal)}</p>}
+            {carregandoResumo ? <Spinner label="Consultando cronograma de hoje" /> : !cronograma && !planoDoDia?.nome ? (
+              <p className="home-schedule-empty">{summaryError || summary?.cronograma?.error && !pendente ? 'Seu cronograma está indisponível no momento.' : pendente ? 'Conclua o questionário para criar seu cronograma.' : 'Você ainda não tem um cronograma.'}</p>
+            ) : sessoes.length ? (
+              <ul className="home-session-list">
+                {sessoes.map(sessao => (
+                  <li className="home-session" key={sessao.id}>
+                    <time>{sessao.inicio}<span>–{sessao.fim}</span></time>
+                    <div>
+                      <p>{sessao.materia}</p>
+                      <small>{sessao.tipo === 'revisao' ? 'Revisão' : sessao.tipo === 'atividade_fixa' ? 'Atividade fixa' : sessao.tipo === 'pausa' ? 'Pausa' : 'Estudo'}{sessao.status && <span className="home-status-inline"> · {sessao.status}</span>}</small>
+                    </div>
+                    {sessao.status && <span className="home-session-status" data-status={sessao.status}>{sessao.status}</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="home-schedule-empty">{hoje?.mensagemDescanso ?? 'Nenhuma sessão programada para hoje.'}</p>}
+            <Link className="home-schedule-more" href="/cronograma">
+              {cronograma || planoDoDia?.nome ? 'Ver a semana' : 'Abrir cronograma'} <span aria-hidden="true">→</span>
+            </Link>
+          </div>
+        </section>
+      </section>
     </div>
   );
 }

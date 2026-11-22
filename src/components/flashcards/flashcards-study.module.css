@@ -1,0 +1,81 @@
+.study { display: flex; flex-direction: column; align-items: stretch; min-width: 0; gap: 20px; }
+.study h1 { color: var(--caipo-text); font-size: 40px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
+.study button:focus-visible { outline: 2px solid var(--caipo-link); outline-offset: 3px; }
+.primary, .secondary, .resultBack {
+  min-height: 46px;
+  padding: 8px 20px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.primary { background: var(--caipo-yellow); color: #091541; }
+.secondary { background: var(--caipo-surface); color: var(--caipo-text); border-color: var(--caipo-control); }
+.resultBack { background: var(--caipo-navy); color: var(--caipo-on-primary); }
+.back { align-self: flex-start; min-height: 30px; padding: 0; border: 0; background: transparent; color: var(--caipo-link); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.progressInfo { margin: 3px 0 6px; padding: 12px 18px 18px; border: 1px solid var(--caipo-border); border-radius: 12px; background: var(--caipo-surface); color: var(--caipo-muted); font-size: 12px; }
+.progress { display: block; appearance: none; width: 100%; height: 5px; margin-top: 12px; border: 0; border-radius: 8px; background: var(--caipo-secondary); overflow: hidden; }
+.progress::-webkit-progress-bar { border-radius: inherit; background: var(--caipo-secondary); }
+.progress::-webkit-progress-value { border-radius: inherit; background: #5395cf; }
+.progress::-moz-progress-bar { border-radius: inherit; background: #5395cf; }
+.exercise { composes: entradaCartao from './CartaoRevisao.module.css'; display: flex; flex-direction: column; align-items: stretch; gap: 14px; width: min(88%, 856px); margin-inline: auto; padding: 18px clamp(18px, 2.4vw, 26px); border: 1px solid var(--caipo-border); border-radius: 16px; background: var(--caipo-background); }
+.subject { display: inline-block; max-width: 100%; padding: 5px 8px; border-radius: 6px; background: var(--caipo-secondary); color: var(--caipo-link); font-size: 12px; font-weight: 500; line-height: 16px; overflow-wrap: anywhere; }
+.exercise > .subject { align-self: flex-start; }
+.grading { composes: entradaAvaliacao from './CartaoRevisao.module.css'; }
+.grading p { margin-bottom: 12px; color: var(--caipo-muted); font-size: 12px; text-align: center; }
+.grading > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+.results { display: flex; flex-direction: column; gap: 24px; min-width: 0; padding: 19px 23px 0; }
+.resultHeader { display: flex; justify-content: space-between; gap: 18px; align-items: flex-start; }
+.resultHeader h1 { font-size: 36px; line-height: 46px; font-weight: 600; }
+.resultHeader p { margin-top: 3px; color: var(--caipo-muted); font-size: 14px; line-height: 21px; }
+.resultHeader button { min-width: 185px; margin-top: 7px; }
+.resultPanel { display: grid; position: relative; grid-template-columns: minmax(0, 2.2fr) minmax(172px, 1fr); grid-template-areas: 'title .' 'evaluations mascot' 'action .'; align-content: start; align-items: start; justify-items: start; gap: 46px 34px; min-height: 548px; padding: 22px 20px; border-radius: 15px; border: 1px solid var(--caipo-border); background: var(--caipo-surface); }
+.resultPanel h2 { grid-area: title; font-size: 34px; line-height: 45px; font-weight: 600; }
+.resultPanel .resultMascot { position: absolute; width: 154px; height: auto; right: 9%; top: 65px; }
+.evaluations { grid-area: evaluations; display: flex; flex-direction: column; width: 100%; gap: 10px; list-style: none; overflow-wrap: anywhere; }
+.evaluations li { min-height: 91px; padding: 12px 14px; border-radius: 9px; background: #fff5d7; color: #6c4c10; font-size: 13px; }
+.evaluations li[data-acertou='true'] { background: #edf7f0; color: #226144; }
+:global([data-theme='dark']) .evaluations li { background: #493a1d; color: #fce4a4; }
+:global([data-theme='dark']) .evaluations li[data-acertou='true'] { background: #1d4138; color: #b2e7c6; }
+.evaluations strong { display: block; margin-bottom: 7px; font-size: 14px; font-weight: 600; }
+.resultPanel button { grid-area: action; min-width: 191px; }
+.compactResultBack { display: none; }
+
+.exitDialog { position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%); max-width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 24px; border: 0; border-radius: 20px; background: var(--caipo-surface); color: var(--caipo-text); overflow: auto; }
+.exitDialog::backdrop { background: var(--caipo-dialog-backdrop); }
+.exitDialog h2 { font-size: 23px; font-weight: 600; }
+.exitDialog p { margin-block: 12px 22px; color: var(--caipo-muted); font-size: 14px; }
+.exitDialog > div { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
+
+@media (width < 1024px) {
+  .study { gap: 18px; }
+  .study h1 { font-size: 36px; line-height: 46px; font-weight: 600; }
+  .back { min-height: 44px; font-size: 14px; }
+  .progressInfo { padding: 0; margin: 0; background: transparent; border: 0; }
+  .progress { display: none; }
+  .exercise { width: 100%; }
+  .subject { padding: 4px 9px; font-size: 11px; font-weight: 600; }
+  .grading > div { gap: 8px; }
+  .grading :is(.secondary, .primary) { min-width: 0; padding-inline: 6px; }
+  .grading .secondary { color: var(--caipo-link); }
+  .results { padding: 0; gap: 18px; }
+  .resultHeader button { display: none; }
+  .resultPanel { position: static; display: flex; flex-direction: column; min-height: 0; gap: 13px; padding: 20px; }
+  .resultPanel h2 { font-size: 22px; line-height: 31px; }
+  .resultPanel .resultMascot { position: static; width: 65px; height: auto; }
+  .resultPanel button { width: 100%; min-width: 0; }
+  .evaluations li, .evaluations li[data-acertou='true'],
+  :global([data-theme='dark']) .evaluations li, :global([data-theme='dark']) .evaluations li[data-acertou='true'] { min-height: 0; padding: 0; background: transparent; color: var(--caipo-muted); font-size: 14px; }
+  .evaluations strong { margin-bottom: 4px; color: var(--caipo-text); font-size: 18px; }
+  .compactResultBack { display: block; }
+}
+
+@media (width < 768px) {
+  .study h1 { font-size: 28px; line-height: 36px; }
+  .progressInfo { margin-top: 4px; }
+  .exercise, .resultPanel { padding: 16px; }
+}

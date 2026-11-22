@@ -2,28 +2,48 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db, isDatabaseConfigured } from '@/db';
 import { cronogramas, cronograma_sessoes } from '@/db/schema';
 import { verifyToken, getTokenFromCookie } from '@/lib/auth';
-import { getSupabaseConnectionStatus, supabaseDelete, supabaseInsert, supabaseSelect } from '@/lib/supabase-data';
+import { getSupabaseConnectionStatus, supabaseRpc, supabaseSelect } from '@/lib/supabase-data';
 import { questionarioConcluido } from '@/lib/questionario-access';
-import { eq, desc } from 'drizzle-orm';
+import { CronogramaInputError, validateCronogramaInput } from '@/lib/cronograma-persistence';
+import type { Cronograma, CronogramaSessao } from '@/types/cronograma';
+import { and, eq, desc, isNotNull, ne, sql } from 'drizzle-orm';
 
-async function deleteUserCronogramasSupabase(userId: string) {
-  const existing = await supabaseSelect<Array<{ id: string }>>('cronogramas', {
-    select: 'id',
-    usuario_id: `eq.${userId}`,
-  });
-
-  if (!existing || existing.length === 0) return;
-
-  await Promise.all(existing.map(({ id }) => supabaseDelete('cronograma_sessoes', { cronograma_id: `eq.${id}` })));
-  await Promise.all(existing.map(({ id }) => supabaseDelete('cronogramas', { id: `eq.${id}` })));
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-async function deleteUserCronogramasLocal(userId: string) {
-  const existing = await db.select({ id: cronogramas.id }).from(cronogramas).where(eq(cronogramas.usuario_id, userId));
-  if (existing.length === 0) return;
+function readCronogramas(value: unknown, userId: string): Cronograma[] {
+  if (!Array.isArray(value) || !value.every(row => isRecord(row)
+    && typeof row.id === 'string' && row.id.length > 0 && row.usuario_id === userId
+    && typeof row.nome === 'string'
+    && (row.dias_disponiveis == null || (Array.isArray(row.dias_disponiveis)
+      && row.dias_disponiveis.every(day => typeof day === 'number' && Number.isInteger(day) && day >= 0 && day <= 6))))) {
+    throw new Error('Resposta de cronogramas inválida.');
+  }
+  return value as Cronograma[];
+}
 
-  await Promise.all(existing.map((row: { id: string }) => db.delete(cronograma_sessoes).where(eq(cronograma_sessoes.cronograma_id, row.id))));
-  await db.delete(cronogramas).where(eq(cronogramas.usuario_id, userId));
+function readSessoes(value: unknown, cronogramaId: string): CronogramaSessao[] {
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!Array.isArray(value) || !value.every(row => isRecord(row)
+    && typeof row.id === 'string' && row.id.length > 0 && row.cronograma_id === cronogramaId
+    && typeof row.materia === 'string' && row.materia.trim().length > 0
+    && typeof row.dia_semana === 'number' && Number.isInteger(row.dia_semana) && row.dia_semana >= 0 && row.dia_semana <= 6
+    && typeof row.horario_inicio === 'string' && time.test(row.horario_inicio)
+    && typeof row.horario_fim === 'string' && time.test(row.horario_fim) && row.horario_fim > row.horario_inicio
+    && (row.tipo == null || (typeof row.tipo === 'string' && ['estudo', 'revisao', 'pausa', 'atividade_fixa'].includes(row.tipo))))) {
+    throw new Error('Resposta de sessões do cronograma inválida.');
+  }
+  return value as CronogramaSessao[];
+}
+
+function confirmarCronogramaSalvo(saved: unknown, userId: string, settings: Record<string, unknown>) {
+  const [cronograma] = readCronogramas([saved], userId);
+  if (!isRecord(saved) || typeof saved.updated_at !== 'string' || !Number.isFinite(Date.parse(saved.updated_at))
+    || Object.entries(settings).some(([key, value]) => JSON.stringify(saved[key]) !== JSON.stringify(value))) {
+    throw new Error('O banco não confirmou o cronograma salvo.');
+  }
+  return cronograma;
 }
 
 export async function GET(req: NextRequest) {
@@ -38,42 +58,46 @@ export async function GET(req: NextRequest) {
 
     const { isConfigured } = getSupabaseConnectionStatus();
     if (isConfigured) {
-      const lista = await supabaseSelect<Array<any>>('cronogramas', {
+      const lista = readCronogramas(await supabaseSelect<unknown>('cronogramas', {
         select: '*',
         usuario_id: `eq.${payload.userId}`,
+        updated_at: 'not.is.null',
         order: 'updated_at.desc',
-        limit: 5,
-      });
+        limit: 1,
+      }), payload.userId);
 
-      if (!lista || lista.length === 0) return NextResponse.json({ cronograma: null });
+      if (lista.length === 0) return NextResponse.json({ cronograma: null });
 
       const ultimo = lista[0];
-      const sessoes = await supabaseSelect<Array<any>>('cronograma_sessoes', {
+      const sessoes = readSessoes(await supabaseSelect<unknown>('cronograma_sessoes', {
         select: '*',
         cronograma_id: `eq.${ultimo.id}`,
-      });
+      }), ultimo.id);
 
-      return NextResponse.json({ cronograma: { ...ultimo, sessoes: sessoes || [] } });
+      return NextResponse.json({ cronograma: { ...ultimo, sessoes } });
     }
 
     if (!isDatabaseConfigured || !db) {
-      return NextResponse.json({ cronograma: null });
+      return NextResponse.json(
+        { error: 'Não foi possível carregar o cronograma porque o banco de dados não está configurado.' },
+        { status: 503 },
+      );
     }
 
-    const lista = await db
+    const lista = readCronogramas(await db
       .select()
       .from(cronogramas)
-      .where(eq(cronogramas.usuario_id, payload.userId))
+      .where(and(eq(cronogramas.usuario_id, payload.userId), isNotNull(cronogramas.updated_at)))
       .orderBy(desc(cronogramas.updated_at))
-      .limit(5);
+      .limit(1), payload.userId);
 
     if (lista.length === 0) return NextResponse.json({ cronograma: null });
 
     const ultimo = lista[0];
-    const sessoes = await db
+    const sessoes = readSessoes(await db
       .select()
       .from(cronograma_sessoes)
-      .where(eq(cronograma_sessoes.cronograma_id, ultimo.id));
+      .where(eq(cronograma_sessoes.cronograma_id, ultimo.id)), ultimo.id);
 
     return NextResponse.json({ cronograma: { ...ultimo, sessoes } });
   } catch (err) {
@@ -92,78 +116,56 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Conclua o questionário para acessar o cronograma.', questionario_pendente: true }, { status: 403 });
     }
 
-    const body = await req.json();
-    const { nome, horario_acordar, horario_dormir, dias_disponiveis, periodo_preferido,
-      tempo_max_sem_pausa, varias_materias_por_dia, sessoes } = body;
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'Envie dados de cronograma válidos.' }, { status: 400 });
+    }
+    const { sessoes, materias, ...settings } = validateCronogramaInput(body);
+    const values = { ...settings, usuario_id: payload.userId };
+    const sessionValues = (id: string) => sessoes.map(session => ({ ...session, cronograma_id: id }));
 
     const { isConfigured } = getSupabaseConnectionStatus();
     if (isConfigured) {
-      await deleteUserCronogramasSupabase(payload.userId);
-
-      const insertedCronogramas = await supabaseInsert<Array<any>>('cronogramas', {
-        usuario_id: payload.userId,
-        nome: nome || 'Meu Cronograma',
-        horario_acordar,
-        horario_dormir,
-        dias_disponiveis,
-        periodo_preferido,
-        tempo_max_sem_pausa,
-        varias_materias_por_dia,
-        updated_at: new Date().toISOString(),
-      }, {
-        select: '*',
+      const functionName = materias ? 'caipo_substituir_cronograma_com_materias' : 'caipo_substituir_cronograma';
+      const saved = await supabaseRpc<unknown>(functionName, {
+        p_usuario_id: payload.userId, p_config: settings, p_sessoes: sessoes, ...(materias ? { p_materias: materias } : {}),
       });
-
-      const cron = insertedCronogramas?.[0] || insertedCronogramas;
-
-      if (cron && sessoes && Array.isArray(sessoes) && sessoes.length > 0) {
-        await supabaseInsert('cronograma_sessoes', sessoes.map((s: { materia: string; dia_semana: number; horario_inicio: string; horario_fim: string; tipo?: string }) => ({
-          cronograma_id: cron.id,
-          materia: s.materia,
-          dia_semana: s.dia_semana,
-          horario_inicio: s.horario_inicio,
-          horario_fim: s.horario_fim,
-          tipo: s.tipo || 'estudo',
-        })), {
-          select: '*',
-        });
-      }
-
-      return NextResponse.json({ cronograma: cron });
+      const cronograma = confirmarCronogramaSalvo(saved, payload.userId, settings);
+      return NextResponse.json({ cronograma });
     }
 
     if (!isDatabaseConfigured || !db) {
-      return NextResponse.json({ cronograma: null, message: 'Banco não configurado' });
-    }
-
-    await deleteUserCronogramasLocal(payload.userId);
-
-    const [cron] = await db.insert(cronogramas).values({
-      usuario_id: payload.userId,
-      nome: nome || 'Meu Cronograma',
-      horario_acordar,
-      horario_dormir,
-      dias_disponiveis,
-      periodo_preferido,
-      tempo_max_sem_pausa,
-      varias_materias_por_dia,
-    }).returning();
-
-    if (sessoes && Array.isArray(sessoes) && sessoes.length > 0) {
-      await db.insert(cronograma_sessoes).values(
-        sessoes.map((s: { materia: string; dia_semana: number; horario_inicio: string; horario_fim: string; tipo?: string }) => ({
-          cronograma_id: cron.id,
-          materia: s.materia,
-          dia_semana: s.dia_semana,
-          horario_inicio: s.horario_inicio,
-          horario_fim: s.horario_fim,
-          tipo: s.tipo || 'estudo',
-        }))
+      return NextResponse.json(
+        { error: 'Não foi possível salvar o cronograma porque o banco de dados não está configurado.' },
+        { status: 503 },
       );
     }
 
-    return NextResponse.json({ cronograma: cron });
+    if (materias) {
+      const { rows }: { rows: { cronograma: unknown }[] } = await db.execute(sql`SELECT public.caipo_substituir_cronograma_com_materias(
+        ${payload.userId}::uuid, ${JSON.stringify(settings)}::jsonb, ${JSON.stringify(sessoes)}::jsonb, ${JSON.stringify(materias)}::jsonb
+      ) AS cronograma`);
+      const cronograma = confirmarCronogramaSalvo(rows[0]?.cronograma, payload.userId, settings);
+      return NextResponse.json({ cronograma });
+    }
+
+    const cronograma = await db.transaction(async (tx: typeof db) => {
+      await tx.execute(sql`select pg_catalog.pg_advisory_xact_lock(1128352078, pg_catalog.hashtext(${payload.userId}))`);
+      const [created] = await tx.insert(cronogramas).values({ ...values, updated_at: new Date() }).returning();
+      if (!created?.id) throw new Error('Não foi possível criar o cronograma.');
+      await tx.insert(cronograma_sessoes).values(sessionValues(created.id));
+      await tx.delete(cronogramas).where(and(
+        eq(cronogramas.usuario_id, payload.userId), ne(cronogramas.id, created.id),
+      ));
+      return created;
+    });
+    return NextResponse.json({ cronograma });
   } catch (err) {
+    if (err instanceof CronogramaInputError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     console.error('Cronograma POST error:', err);
     return NextResponse.json({ error: 'Erro interno.' }, { status: 500 });
   }

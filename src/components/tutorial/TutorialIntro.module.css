@@ -1,0 +1,32 @@
+.page { display: flex; flex-direction: column; gap: 28px; padding: 16px 23px 26px; background: var(--caipo-primary); border-radius: 20px; }
+.page h1 { font-size: 36px; line-height: 46px; letter-spacing: -.7px; color: var(--caipo-yellow); font-weight: 600; outline: none; }
+.page header p { margin-top: 4px; color: var(--caipo-on-primary); font-size: 14px; line-height: 20px; }
+.panel { position: relative; display: flex; flex-direction: column; gap: 22px; min-height: 545px; min-width: 0; padding: 28px 24px 30px; border-radius: 15px; background: var(--caipo-surface); }
+.copy { min-width: 0; }
+.copy h2 { color: var(--caipo-text); font-size: 31px; line-height: 44px; font-weight: 600; }
+.copy p { max-width: calc(100% - 300px); margin-top: 35px; color: var(--caipo-muted); font-size: 16px; line-height: 27px; }
+.mascot { position: absolute; top: 151px; right: 54px; width: 244px; aspect-ratio: 1; border-radius: 50%; background: var(--caipo-secondary); overflow: hidden; }
+.mascot > button { position: absolute; width: 122.8%; left: -17%; top: 4%; transform: rotate(5.33deg); }
+.mascot:has(> button:focus-visible) { outline: 2px solid var(--caipo-link); outline-offset: 3px; }
+.actions { display: flex; gap: 14px; margin-top: auto; }
+.actions button { min-height: 46px; padding: 9px 18px; border: 1px solid var(--caipo-control); border-radius: 9px; background: var(--caipo-surface); color: var(--caipo-link); font: inherit; font-size: 14px; font-weight: 600; line-height: 20px; cursor: pointer; }
+.actions button:first-child { min-width: 181px; border-color: transparent; background: var(--caipo-yellow); color: #091541; }
+.actions button:last-child { min-width: 154px; }
+.actions button:focus-visible { outline: 2px solid var(--caipo-link); outline-offset: 3px; }
+@media (width < 1024px) {
+  .page { padding: 0; gap: 18px; background: transparent; }
+  .page h1 { color: var(--caipo-text); line-height: 46px; letter-spacing: 0; }
+  .page header p { color: var(--caipo-muted); }
+  .panel { padding: 20px; min-height: 0; gap: 12px; border: 1px solid var(--caipo-border); }
+  .mascot { position: relative; inset: auto; width: 132px; }
+  .copy h2 { font-size: 18px; line-height: 26px; }
+  .copy p { max-width: none; margin-top: 4px; font-size: 14px; line-height: 20px; }
+  .actions { flex-direction: column; align-items: flex-start; gap: 10px; margin: 0; }
+  .actions button:first-child { width: 100%; min-width: 0; }
+  .actions button:last-child { min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; }
+}
+@media (width < 768px) {
+  .page h1 { font-size: 28px; line-height: 36px; }
+  .panel { padding: 16px; }
+  .mascot { width: 98px; }
+}

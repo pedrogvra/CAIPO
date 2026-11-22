@@ -1,189 +1,192 @@
- 'use client';
+'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useTransition, type MouseEvent } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { useAuth } from '@/contexts/AuthContext';
 import Image from 'next/image';
-import caipoLogo from '../../../assets/Caipo logo.svg';
-import homeIcon from '../../../assets/icons/casa.svg';
-import calendarIcon from '../../../assets/icons/calendario.svg';
-import frequencyIcon from '../../../assets/icons/chama.svg';
-import pomodoroIcon from '../../../assets/icons/despertador.svg';
-import logoutIcon from '../../../assets/icons/saida.svg';
+import { useAuth } from '@/contexts/AuthContext';
 import { usePomodoroFocus } from '@/contexts/PomodoroFocusContext';
+import { useNotificacao } from '@/contexts/NotificacaoContext';
+import { useNavigationMenu } from '@/contexts/NavigationMenuContext';
+import { useCaipoTheme } from '@/contexts/ThemeContext';
+import { prepararPomodoro } from '@/components/pomodoro/PomodoroRuntime';
 
-interface SidebarProps {
-  activeItem?: 'inicio' | 'cronograma' | 'frequencia' | 'pomodoro';
+const sections = [
+  { href: '/dashboard', label: 'Início', icon: 'home' },
+  { href: '/cronograma', label: 'Cronograma', icon: 'calendar' },
+  { href: '/pomodoro', label: 'Pomodoro', icon: 'timer' },
+  { href: '/flashcards', label: 'Flashcards', icon: 'cards' },
+  { href: '/frequencia', label: 'Frequência', icon: 'chart' },
+  { href: '/configuracoes', label: 'Configurações', icon: 'settings' },
+] as const;
+
+const logoParts = [
+  ['word', 103.928, 40.4183],
+  ['cap', 54.3869, 28.3546],
+  ['detail-1', 4.13125, 10.9243],
+  ['detail-2', 7.01611, 14.0215],
+  ['detail-3', 2.38411, 2.28682],
+] as const;
+
+function Logo() {
+  return (
+    <span className="study-logo" role="img" aria-label="Caipo">
+      {logoParts.map(([part, width, height]) => (
+        <Image key={part} className={`study-logo-${part}`} src={`/design-caipo/logo-${part}.svg`} alt="" width={width} height={height} />
+      ))}
+    </span>
+  );
 }
 
-export default function Sidebar({ activeItem }: SidebarProps) {
+function Icon({ name, size = 20 }: { name: string; size?: number }) {
+  return <Image src={`/design-caipo/${name}.svg`} alt="" width={size} height={size} />;
+}
+
+export default function Sidebar() {
   const router = useRouter();
   const pathname = usePathname();
-  const { logout } = useAuth();
+  const { usuario, logout } = useAuth();
+  const { notificarSucesso, notificarErro } = useNotificacao();
   const { requestNavigation } = usePomodoroFocus();
-  const [menuAberto, setMenuAberto] = useState(false);
-  const [paginaRolada, setPaginaRolada] = useState(false);
-
-  const rotasSemSidebar = ['/login', '/cadastro', '/recuperar-senha', '/onboarding', '/questionario', '/feedback'];
-  const shouldRenderSidebar = !rotasSemSidebar.includes(pathname);
-
-  useEffect(() => {
-    if (!shouldRenderSidebar) {
-      document.documentElement.classList.remove('has-sidebar');
-      return;
-    }
-
-    document.documentElement.classList.add('has-sidebar');
-    return () => document.documentElement.classList.remove('has-sidebar');
-  }, [shouldRenderSidebar]);
+  const { menuAberto, setMenuAberto } = useNavigationMenu();
+  const { theme, toggleTheme } = useCaipoTheme();
+  const [navegando, iniciarNavegacao] = useTransition();
+  const menu = useRef<HTMLDialogElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const current = sections.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`));
 
   useEffect(() => {
-    const main = document.querySelector('.app-main');
-    if (!main) return;
+    const dialog = menu.current;
+    const phone = window.matchMedia('(width < 768px)');
+    if (menuAberto && phone.matches && !dialog?.open) dialog?.showModal();
+    if (!menuAberto && dialog?.open) dialog.close();
 
-    const handleScroll = () => {
-      setPaginaRolada(main.scrollTop > 24);
+    const onViewportChange = () => {
+      if (!phone.matches) setMenuAberto(false);
     };
+    phone.addEventListener('change', onViewportChange);
+    return () => phone.removeEventListener('change', onViewportChange);
+  }, [menuAberto, setMenuAberto]);
 
-    handleScroll();
-    main.addEventListener('scroll', handleScroll, { passive: true });
-    return () => main.removeEventListener('scroll', handleScroll);
-  }, [pathname]);
+  if (!current) return null;
 
-  const current = activeItem || (
-    pathname.includes('/cronograma') ? 'cronograma' :
-    pathname.includes('/frequencia') ? 'frequencia' :
-    pathname.includes('/pomodoro') ? 'pomodoro' : 'inicio'
-  );
+  const nome = usuario?.nome?.trim() || 'Minha conta';
+  const partes = nome.split(/\s+/);
+  const iniciais = partes.length === 1 ? partes[0].slice(0, 2) : partes[0][0] + partes.at(-1)?.[0];
 
-  const hiddenStyle = shouldRenderSidebar ? {} : { display: 'none' };
+  const closeMenu = () => {
+    menu.current?.close();
+    setMenuAberto(false);
+    menuButton.current?.focus();
+  };
 
-  const handleLogout = () => {
-    requestNavigation(() => {
-      setMenuAberto(false);
-      void logout().then(() => router.push('/login'));
+  const navigate = (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (menuAberto) closeMenu();
+    if (pathname !== href) requestNavigation(() => {
+      iniciarNavegacao(() => router.push(href));
     });
   };
 
-  const navItem = (key: string, label: string, path: string, icon: React.ReactNode) => {
-    const isActive = current === key;
-    return (
-      <Link
-        href={path}
-        onClick={(event) => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          if (pathname === path) {
-            setMenuAberto(false);
-            return;
-          }
-          requestNavigation(() => {
-            setMenuAberto(false);
-            router.push(path);
-          });
-        }}
-        style={{
-          display: 'flex', alignItems: 'center', gap: 8,
-          padding: '8px 10px',
-          borderRadius: 10,
-          cursor: 'pointer',
-          background: isActive ? 'rgba(83,149,207,0.50)' : 'transparent',
-          minHeight: 48,
-          width: '100%',
-          color: 'inherit',
-          textDecoration: 'none',
-        }}
-      >
-        {icon}
-        <span style={{ color: 'white', fontSize: 16, fontFamily: 'Poppins', fontWeight: 600, lineHeight: '18px' }}>
-          {label}
-        </span>
-      </Link>
-    );
+  const handleLogout = () => {
+    if (menuAberto) closeMenu();
+    requestNavigation(() => {
+      void logout().then(() => {
+        notificarSucesso('Você saiu da conta com sucesso!');
+        router.push('/login');
+      }).catch(() => notificarErro('Não foi possível sair da conta. Tente novamente.'));
+    });
   };
 
+  const navigation = (
+    <nav className="study-nav" aria-label="Área de estudos">
+      {sections.map(section => (
+        <Link
+          key={section.href}
+          href={section.href}
+          aria-current={current === section ? 'page' : undefined}
+          onClick={event => navigate(event, section.href)}
+          onMouseEnter={section.href === '/pomodoro' ? prepararPomodoro : undefined}
+          onFocus={section.href === '/pomodoro' ? prepararPomodoro : undefined}
+          onPointerDown={section.href === '/pomodoro' ? prepararPomodoro : undefined}
+        >
+          <Icon name={section.icon} />
+          <span>{section.label}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+
+  const account = (
+    <div className="study-account">
+      <Link className="study-account-link" href="/configuracoes" onClick={event => navigate(event, '/configuracoes')}>
+        <span className="study-avatar" aria-hidden="true">{iniciais.toLocaleUpperCase('pt-BR')}</span>
+        <span className="study-account-copy">
+          <strong title={nome}>{nome}</strong>
+          <small>Minha conta</small>
+        </span>
+        <span className="study-account-chevron"><Icon name="account-chevron" size={14} /></span>
+      </Link>
+      <button type="button" className="study-logout" onClick={handleLogout}>
+        <Icon name="logout" size={16} /> Sair
+      </button>
+    </div>
+  );
+
   return (
-    <>
-      {shouldRenderSidebar && (
+    <div className="study-chrome">
+      {navegando && <div className="study-navigation-progress" role="status"><span className="sr-only">Abrindo página</span></div>}
+      <aside className="study-sidebar">
+        <Link href="/dashboard" className="study-sidebar-brand" onClick={event => navigate(event, '/dashboard')}><Logo /></Link>
+        {navigation}
+        {account}
+      </aside>
+
+      <header className="study-desktop-header">
+        <button type="button" className="study-theme" aria-pressed={theme === 'dark'} aria-label="Modo escuro" onClick={toggleTheme}>
+          <Image src="/design-caipo/appearance-light.svg" className="study-theme-light" alt="" width={76} height={40} />
+          <Image src="/design-caipo/appearance-dark.svg" className="study-theme-dark" alt="" width={76} height={40} />
+        </button>
+      </header>
+
+      <header className="study-mobile-header">
+        <Link href="/dashboard" onClick={event => navigate(event, '/dashboard')}><Logo /></Link>
         <button
+          ref={menuButton}
           type="button"
-          className={`mobile-menu-toggle${paginaRolada && !menuAberto ? ' mobile-menu-toggle-hidden' : ''}`}
-          aria-label={menuAberto ? 'Fechar menu' : 'Abrir menu'}
+          className="study-menu-toggle"
+          aria-label="Abrir menu"
           aria-expanded={menuAberto}
           aria-controls="site-navigation"
-          onClick={() => setMenuAberto((aberto) => !aberto)}
+          onClick={() => setMenuAberto(true)}
         >
-          <span />
-          <span />
-          <span />
+          <Icon name="menu" size={22} />
         </button>
-      )}
-      {shouldRenderSidebar && menuAberto && (
-        <button
-          type="button"
-          className="mobile-menu-backdrop"
-          aria-label="Fechar menu"
-          onClick={() => setMenuAberto(false)}
-        />
-      )}
-      <div
+      </header>
+
+      <dialog
+        ref={menu}
         id="site-navigation"
-        className={`sidebar-shell${menuAberto ? ' mobile-menu-open' : ''}`}
-        style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          width: 'var(--sidebar-width)',
-          height: '100dvh',
-          background: 'linear-gradient(180deg, #1E55A8 0%, #091541 100%)',
-          boxShadow: '6px 6px 10.6px rgba(0, 0, 0, 0.25)',
-          borderTopRightRadius: 25,
-          borderBottomRightRadius: 25,
-          padding: '27px 6px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8,
-          zIndex: 40,
-          ...hiddenStyle,
+        className="study-mobile-menu"
+        aria-labelledby="study-menu-title"
+        onCancel={event => { event.preventDefault(); closeMenu(); }}
+        onClose={() => setMenuAberto(false)}
+        onClick={event => {
+          if (event.target !== event.currentTarget) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+            closeMenu();
+          }
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
-          <Image src={caipoLogo} alt="Caipo logo" width={120} height={50} style={{ objectFit: 'contain', width: '120px', height: 'auto' }} />
+        <div className="study-menu-heading">
+          <h2 id="study-menu-title">Menu</h2>
+          <button type="button" aria-label="Fechar menu" onClick={closeMenu}><Icon name="close" /></button>
         </div>
-
-        {navItem('inicio', 'Início', '/dashboard',
-          <Image src={homeIcon} alt="Início" width={24} height={24} style={{ filter: 'brightness(0) invert(1)' }} />
-        )}
-        {navItem('cronograma', 'Cronograma', '/cronograma',
-          <Image src={calendarIcon} alt="Cronograma" width={24} height={24} style={{ filter: 'brightness(0) invert(1)' }} />
-        )}
-        {navItem('frequencia', 'Frequência', '/frequencia',
-          <Image src={frequencyIcon} alt="Frequência" width={24} height={24} style={{ filter: 'brightness(0) invert(1)' }} />
-        )}
-        {navItem('pomodoro', 'Pomodoro', '/pomodoro',
-          <Image src={pomodoroIcon} alt="Pomodoro" width={24} height={24} style={{ filter: 'brightness(0) invert(1)' }} />
-        )}
-
-        <div style={{ flex: 1 }} />
-
-        <button
-          type="button"
-          onClick={handleLogout}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 8,
-            padding: '8px 10px',
-            cursor: 'pointer',
-            width: '100%',
-            border: 0,
-            background: 'transparent',
-            textAlign: 'left',
-          }}
-        >
-          <Image src={logoutIcon} alt="" width={24} height={24} style={{ filter: 'brightness(0) invert(1)' }} />
-          <span style={{ color: 'white', fontSize: 16, fontFamily: 'Poppins', fontWeight: 600 }}>Sair</span>
-        </button>
-      </div>
-    </>
+        {navigation}
+        {account}
+      </dialog>
+    </div>
   );
 }

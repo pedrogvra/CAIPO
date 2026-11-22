@@ -1,11 +1,8 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { clearSessionCookie } from '@/lib/session-cookie';
 
-export async function POST() {
-  const response = NextResponse.json({ success: true });
-  response.cookies.set('caipo_token', '', {
-    httpOnly: true,
-    expires: new Date(0),
-    path: '/',
-  });
+export async function POST(request: NextRequest) {
+  const response = NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
+  clearSessionCookie(response, request);
   return response;
 }

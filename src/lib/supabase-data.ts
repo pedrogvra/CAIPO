@@ -1,14 +1,11 @@
 type SupabaseQueryParams = Record<string, string | number | boolean | undefined>;
 
+const DATA_API_RESOURCE = /^(?:rpc\/)?[a-z_][a-z0-9_]*$/;
+const USER_FILTER = /^eq\.[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+
 function getSupabaseConfig() {
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL)?.trim();
-  const key = (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_SERVICE_ROLE ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_ANON_KEY
-  )?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE?.trim();
 
   return {
     url,
@@ -17,7 +14,7 @@ function getSupabaseConfig() {
   };
 }
 
-function buildQueryString(params: SupabaseQueryParams = {}) {
+function buildQueryParams(params: SupabaseQueryParams) {
   const searchParams = new URLSearchParams();
 
   Object.entries(params).forEach(([name, value]) => {
@@ -25,7 +22,7 @@ function buildQueryString(params: SupabaseQueryParams = {}) {
     searchParams.append(name, String(value));
   });
 
-  return searchParams.toString();
+  return searchParams;
 }
 
 function getHeaders({ preferReturnRepresentation = false, mergeDuplicates = false, contentType = true } = {}) {
@@ -53,13 +50,23 @@ function getHeaders({ preferReturnRepresentation = false, mergeDuplicates = fals
 }
 
 async function request<T>(table: string, init: RequestInit, params: SupabaseQueryParams = {}) {
+  if (!DATA_API_RESOURCE.test(table)) throw new Error('Recurso do Supabase inválido.');
+
+  const query = buildQueryParams(params);
+  if (init.method === 'PATCH' || init.method === 'DELETE') {
+    const ownerColumn = table === 'usuarios' ? 'id' : 'usuario_id';
+    if (!USER_FILTER.test(query.get(ownerColumn) ?? '')) {
+      throw new Error('Alterações no Supabase exigem um filtro de usuário válido.');
+    }
+  }
+
   const { url, isConfigured } = getSupabaseConfig();
 
   if (!isConfigured || !url) {
     throw new Error('Supabase não está configurado.');
   }
 
-  const queryString = buildQueryString(params);
+  const queryString = query.toString();
   const endpoint = `${url.replace(/\/$/, '')}/rest/v1/${table}${queryString ? `?${queryString}` : ''}`;
 
   const response = await fetch(endpoint, {
@@ -101,8 +108,8 @@ export function getSupabaseConnectionStatus() {
   };
 }
 
-export async function supabaseSelect<T>(table: string, params: SupabaseQueryParams = {}) {
-  return request<T>(table, { method: 'GET' }, params);
+export async function supabaseSelect<T>(table: string, params: SupabaseQueryParams = {}, signal?: AbortSignal) {
+  return request<T>(table, { method: 'GET', signal }, params);
 }
 
 export async function supabaseRpc<T>(functionName: string, params: Record<string, unknown>) {

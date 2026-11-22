@@ -3,18 +3,29 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
-import HeaderUsuario from '@/components/layout/HeaderUsuario';
+import Image from 'next/image';
+import ExcluirConta from '@/components/conta/ExcluirConta';
+import PainelDialogo from '@/components/conta/PainelDialogo';
+import controles from '@/components/conta/PainelDialogo.module.css';
+import { useNotificacao } from '@/contexts/NotificacaoContext';
+import { useCaipoTheme } from '@/contexts/ThemeContext';
 import { MAX_CARACTERES_NOME, contarCaracteresNome, validarNome } from '@/lib/validacaoNome';
+import { useTutorialCaipo } from '@/components/tutorial/TutorialCaipoProvider';
+import { SkeletonPagina } from '@/components/layout/Carregamento';
+import PreferenciasPush from '@/components/layout/PreferenciasPush';
+import styles from './configuracoes.module.css';
 
 export default function ConfiguracoesPage() {
   const router = useRouter();
   const { usuario, loading, atualizarNome, setQuestionarioConcluido } = useAuth();
+  const { notificarSucesso, notificarErro } = useNotificacao();
+  const tutorial = useTutorialCaipo();
+  const { theme, setTheme } = useCaipoTheme();
   const [mostrarConfirmacao, setMostrarConfirmacao] = useState(false);
+  const [perfilSalvo, setPerfilSalvo] = useState(false);
   const [refazendo, setRefazendo] = useState(false);
   const [nome, setNome] = useState<string | null>(null);
-  const [nomeEmFoco, setNomeEmFoco] = useState(false);
   const [salvandoNome, setSalvandoNome] = useState(false);
-  const [mensagemNome, setMensagemNome] = useState('');
   const [erroNome, setErroNome] = useState('');
 
   useEffect(() => {
@@ -23,20 +34,25 @@ export default function ConfiguracoesPage() {
 
   const confirmarRefazerQuestionario = async () => {
     setRefazendo(true);
-    const response = await fetch('/api/questionario/progresso', { method: 'DELETE' });
-    if (response.ok) {
+    try {
+      const response = await fetch('/api/questionario/progresso', { method: 'DELETE' });
+      const data = await response.json().catch(() => null) as { success?: boolean } | null;
+      if (!response.ok || data?.success !== true) throw new Error('Não foi possível reiniciar o questionário.');
       setQuestionarioConcluido(false);
-      router.push('/questionario');
-    } else {
-      setRefazendo(false);
       setMostrarConfirmacao(false);
+      notificarSucesso('Questionário reiniciado com sucesso!');
+      router.push('/questionario');
+    } catch {
+      setMostrarConfirmacao(false);
+      notificarErro('Não foi possível reiniciar o questionário. Tente novamente.');
+    } finally {
+      setRefazendo(false);
     }
   };
 
   const salvarNome = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSalvandoNome(true);
-    setMensagemNome('');
     setErroNome('');
 
     const nomeAtualizado = nome ?? usuario?.nome ?? '';
@@ -47,141 +63,135 @@ export default function ConfiguracoesPage() {
       return;
     }
 
-    const resultado = await atualizarNome(nomeAtualizado);
-    if (resultado.error) {
-      setErroNome(resultado.error);
-    } else {
-      setMensagemNome('Nome atualizado com sucesso.');
+    try {
+      const resultado = await atualizarNome(nomeAtualizado);
+      if (resultado.error) {
+        setErroNome(resultado.error);
+      } else {
+        setNome(null);
+        setPerfilSalvo(true);
+      }
+    } catch {
+      setErroNome('Não foi possível atualizar o nome. Tente novamente.');
+    } finally {
+      setSalvandoNome(false);
     }
-    setSalvandoNome(false);
   };
 
-  if (loading || !usuario) return (
-    <div className="page-loading" style={{ minHeight: '100vh', background: '#091541', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <div style={{ color: 'white', fontSize: 24, fontFamily: 'Poppins', fontWeight: 600 }}>Carregando...</div>
-    </div>
-  );
+  if (loading || !usuario) return <SkeletonPagina pagina="configuracoes" />;
+
+  const nomeExibido = nome ?? usuario.nome;
+  const botoesAparencia = [
+    { id: 'light', nome: 'Claro', arquivo: 'claro' },
+    { id: 'dark', nome: 'Escuro', arquivo: 'escuro' },
+  ] as const;
 
   return (
-    <div className="flex flex-1 flex-col h-full w-full gap-6">
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <HeaderUsuario />
-        </div>
+    <div className={`${styles.pagina} caipo-content-in`} data-estudo="configuracoes">
+      <header className={styles.titulo}>
+        <h1>Configurações</h1>
+        <p>Perfil, tutorial e preferências de estudo.</p>
+      </header>
 
-        <div className="scrollbar-hidden" style={{
-          flex: '1 1 0%',
-          minHeight: 0,
-          overflowY: 'auto',
-          background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-          boxShadow: '6px 6px 10.6px rgba(0, 0, 0, 0.25)',
-          borderRadius: 20,
-          padding: 'var(--page-padding)',
-          scrollbarWidth: 'none',
-          msOverflowStyle: 'none',
-        }}>
-          <h1 style={{ color: '#FFDE68', fontSize: 32, fontWeight: 600, marginBottom: 32 }}>
-            Configurações
-          </h1>
-
-          {/* Perfil */}
-          <div style={{ marginBottom: 32 }}>
-            <h2 style={{ color: 'white', fontSize: 22, fontWeight: 600, marginBottom: 16 }}>Perfil</h2>
-            <div style={{ background: 'rgba(255,255,255,0.07)', borderRadius: 16, padding: 20 }}>
-              <form onSubmit={salvarNome}>
-                <label htmlFor="nome-perfil" style={{ display: 'block', color: 'rgba(255,255,255,0.7)', fontSize: 16, fontWeight: 600, marginBottom: 6 }}>
-                  Nome
-                </label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                  <input
-                    id="nome-perfil"
-                    type="text"
-                    value={nome ?? usuario.nome}
-                    onChange={(event) => {
-                      setNome(event.target.value);
-                      setMensagemNome('');
-                      const erroValidacao = event.target.value.trim() ? validarNome(event.target.value) : null;
-                      setErroNome(erroValidacao ?? '');
-                    }}
-                    onFocus={() => setNomeEmFoco(true)}
-                    onBlur={() => setNomeEmFoco(false)}
-                    required
-                    aria-describedby={erroNome ? 'nome-perfil-erro' : mensagemNome ? 'nome-perfil-sucesso' : undefined}
-                    style={{ flex: '1 1 220px', minWidth: 0, padding: '12px 14px', borderRadius: 10, border: nomeEmFoco ? '1px solid transparent' : '1px solid rgba(255,255,255,0.3)', outline: 'none', boxShadow: 'none', background: 'white', color: '#091541', fontSize: 16, fontWeight: 600 }}
-                  />
-                  <button
-                    type="submit"
-                    disabled={salvandoNome || !(nome ?? usuario.nome).trim() || (nome ?? usuario.nome).trim() === usuario.nome}
-                    style={{ padding: '12px 20px', borderRadius: 10, border: 0, background: '#FFDE68', color: '#091541', fontSize: 15, fontWeight: 700, cursor: salvandoNome || !(nome ?? usuario.nome).trim() || (nome ?? usuario.nome).trim() === usuario.nome ? 'not-allowed' : 'pointer', opacity: salvandoNome || !(nome ?? usuario.nome).trim() || (nome ?? usuario.nome).trim() === usuario.nome ? 0.65 : 1 }}
-                  >
-                    {salvandoNome ? 'Salvando...' : 'Salvar nome'}
-                  </button>
+      <div className={styles.colunaPerfil}>
+        <section className={`${styles.cartao} ${styles.perfil}`} aria-labelledby="titulo-perfil">
+          <h2 id="titulo-perfil">Meu perfil</h2>
+          <form onSubmit={salvarNome} className={styles.formulario}>
+            <div className={styles.campo}>
+              <label htmlFor="nome-perfil">Nome</label>
+              <input
+                id="nome-perfil"
+                className={controles.campo}
+                type="text"
+                autoComplete="name"
+                value={nomeExibido}
+                onChange={event => {
+                  setNome(event.target.value);
+                  setErroNome(event.target.value.trim() ? validarNome(event.target.value) ?? '' : '');
+                }}
+                required
+                aria-invalid={erroNome ? true : undefined}
+                aria-describedby={erroNome ? 'nome-perfil-erro nome-perfil-limite' : undefined}
+              />
+              {erroNome && (
+                <div className={styles.erroNome}>
+                  <p id="nome-perfil-erro" role="alert">{erroNome}</p>
+                  <span id="nome-perfil-limite">{contarCaracteresNome(nomeExibido)}/{MAX_CARACTERES_NOME}</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginTop: 6 }}>
-                  <div>
-                    {mensagemNome && <p id="nome-perfil-sucesso" role="status" style={{ color: '#bbf7d0', fontSize: 12, fontWeight: 600 }}>{mensagemNome}</p>}
-                    {erroNome && <p id="nome-perfil-erro" role="alert" style={{ color: '#fecaca', fontSize: 12, fontWeight: 600 }}>{erroNome}</p>}
-                  </div>
-                  <p style={{ flexShrink: 0, color: validarNome(nome ?? usuario.nome) ? '#fecaca' : 'rgba(255,255,255,0.7)', fontSize: 12, fontWeight: 600, textAlign: 'right' }}>
-                    {contarCaracteresNome(nome ?? usuario.nome)}/{MAX_CARACTERES_NOME}
-                  </p>
-                </div>
-              </form>
-              <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: 16, fontWeight: 600, marginTop: 16, marginBottom: 6 }}>E-mail</div>
-              <div style={{ color: 'white', fontSize: 20, fontWeight: 600 }}>{usuario.email}</div>
+              )}
             </div>
-          </div>
-
-          {/* Questionário */}
-          <div style={{ marginTop: 32 }}>
-            <h2 style={{ color: 'white', fontSize: 22, fontWeight: 600, marginBottom: 16 }}>Questionário</h2>
+            <div className={styles.campo}>
+              <label htmlFor="email-perfil">E-mail</label>
+              <input id="email-perfil" className={controles.campo} type="email" value={usuario.email} readOnly />
+            </div>
             <button
-              onClick={() => setMostrarConfirmacao(true)}
-              style={{
-                padding: '14px 28px', borderRadius: 12, border: '2px solid rgba(255,255,255,0.3)',
-                background: 'transparent', color: 'white', fontSize: 16, fontWeight: 600,
-                cursor: 'pointer', fontFamily: 'Poppins',
-              }}>
-              Refazer questionário de perfil
+              className={`${controles.botao} ${controles.principal}`}
+              type="submit"
+              aria-busy={salvandoNome}
+              disabled={salvandoNome || !nomeExibido.trim() || nomeExibido.trim() === usuario.nome}
+            >
+              {salvandoNome ? 'Salvando...' : 'Salvar alterações'}
+            </button>
+          </form>
+        </section>
+
+        <section className={`${styles.cartao} ${styles.preferencias}`} aria-labelledby="titulo-preferencias">
+          <h2 id="titulo-preferencias">Preferências de estudo</h2>
+          <p>Você pode responder ao questionário novamente.</p>
+          <button className={`${controles.botao} ${controles.secundario}`} type="button" onClick={() => setMostrarConfirmacao(true)}>
+            Refazer questionário
+          </button>
+        </section>
+      </div>
+
+      <section className={`${styles.cartao} ${styles.aparencia}`} aria-labelledby="titulo-aparencia">
+        <h2 id="titulo-aparencia">Aparência</h2>
+        <div className={styles.temas} role="group" aria-labelledby="titulo-aparencia">
+          {botoesAparencia.map(({ id, nome, arquivo }) => (
+            <button key={id} type="button" aria-pressed={theme === id} onClick={() => setTheme(id)}>
+              <Image src={`/configuracoes/${arquivo}-${theme === id ? 'ativo' : 'inativo'}.svg`} width={17} height={17} alt="" />
+              {nome}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <div className={styles.colunaConta}>
+        <section className={`${styles.cartao} ${styles.tutorial}`} aria-labelledby="titulo-tutorial" data-tutorial="configuracoes-tutorial">
+          <h2 id="titulo-tutorial">Tutorial</h2>
+          <p>Relembre como usar seu espaço de estudos.</p>
+          <button
+            type="button"
+            className={`${controles.botao} ${controles.secundario}`}
+            disabled={!tutorial?.disponivel || tutorial.ativo}
+            onClick={() => tutorial?.iniciar()}
+          >
+            Rever tutorial
+          </button>
+        </section>
+        <ExcluirConta className={`${styles.cartao} ${styles.conta}`} />
+      </div>
+      <PreferenciasPush usuario={usuario.id} className={`${styles.cartao} ${styles.notificacoes}`} />
+
+      {perfilSalvo && (
+        <PainelDialogo titulo="Perfil salvo" className={styles.confirmacao} fechar={() => setPerfilSalvo(false)}>
+          <p className={controles.texto}>Suas alterações já aparecem no perfil.</p>
+          <div className={`${controles.acoes} ${styles.acoesDialogo}`}>
+            <button className={`${controles.botao} ${controles.secundario}`} type="button" onClick={() => setPerfilSalvo(false)}>Voltar</button>
+          </div>
+        </PainelDialogo>
+      )}
+      {mostrarConfirmacao && (
+        <PainelDialogo titulo="Refazer questionário?" className={styles.confirmacao} fechar={() => setMostrarConfirmacao(false)} bloqueado={refazendo}>
+          <p className={controles.texto}>Seu questionário anterior será apagado para você responder novamente.</p>
+          <div className={`${controles.acoes} ${styles.acoesDialogo}`}>
+            <button className={`${controles.botao} ${controles.secundario}`} type="button" disabled={refazendo} onClick={() => setMostrarConfirmacao(false)}>Cancelar</button>
+            <button className={`${controles.botao} ${controles.principal}`} type="button" aria-busy={refazendo} disabled={refazendo} onClick={confirmarRefazerQuestionario}>
+              {refazendo ? 'Preparando...' : 'Refazer questionário'}
             </button>
           </div>
-        </div>
-
-        {mostrarConfirmacao && (
-          <div style={{
-            position: 'fixed', inset: 0, zIndex: 100,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: 24, background: 'rgba(0,0,0,0.7)',
-          }}>
-            <div style={{
-              width: '100%', maxWidth: 440, padding: 28,
-              borderRadius: 20, background: '#1E55A8',
-              boxShadow: '6px 6px 10.6px rgba(0,0,0,0.25)',
-            }}>
-              <h2 style={{ color: '#FFDE68', fontSize: 24, fontWeight: 600, marginBottom: 12 }}>
-                Refazer questionário?
-              </h2>
-              <p style={{ color: 'white', fontSize: 16, fontWeight: 600, lineHeight: '24px', marginBottom: 24 }}>
-                Seu questionário anterior será apagado e você poderá responder novamente.
-              </p>
-              <div style={{ display: 'flex', gap: 12 }}>
-                <button
-                  onClick={() => setMostrarConfirmacao(false)}
-                  disabled={refazendo}
-                  style={{ flex: 1, padding: 12, borderRadius: 10, border: '2px solid rgba(255,255,255,0.3)', background: 'transparent', color: 'white', fontWeight: 600, cursor: 'pointer' }}
-                >
-                  Cancelar
-                </button>
-                <button
-                  onClick={confirmarRefazerQuestionario}
-                  disabled={refazendo}
-                  style={{ flex: 1, padding: 12, borderRadius: 10, border: 'none', background: '#FFDE68', color: '#091541', fontWeight: 600, cursor: 'pointer' }}
-                >
-                  {refazendo ? 'Preparando...' : 'Aceitar'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        </PainelDialogo>
+      )}
     </div>
   );
 }

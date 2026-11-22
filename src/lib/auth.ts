@@ -1,8 +1,15 @@
 import bcrypt from 'bcryptjs';
 import { SignJWT, jwtVerify } from 'jose';
 
-const SECRET = new TextEncoder().encode(process.env.JWT_SECRET || 'caipo-secret-key-2024');
-const EXPIRES_IN = '7d';
+const EXPIRES_IN = '30d';
+
+function sessionSecret(): Uint8Array {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret || new TextEncoder().encode(secret).length < 32) {
+    throw new Error('A secure session signing key must be configured.');
+  }
+  return new TextEncoder().encode(secret);
+}
 
 type FallbackUser = {
   id: string;
@@ -27,13 +34,15 @@ export async function createToken(payload: { userId: string; email: string; nome
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(EXPIRES_IN)
-    .sign(SECRET);
+    .sign(sessionSecret());
 }
 
-export async function verifyToken(token: string): Promise<{ userId: string; email: string; nome?: string; primeiro_acesso?: boolean } | null> {
+export async function verifyToken(token: string): Promise<{ userId: string; email: string; nome?: string; primeiro_acesso?: boolean; exp: number } | null> {
   try {
-    const { payload } = await jwtVerify(token, SECRET);
-    return payload as { userId: string; email: string; nome?: string; primeiro_acesso?: boolean };
+    const { payload } = await jwtVerify(token, sessionSecret(), { algorithms: ['HS256'], requiredClaims: ['exp', 'iat'] });
+    if (typeof payload.userId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.userId)
+      || typeof payload.email !== 'string' || !payload.email.trim() || typeof payload.exp !== 'number') return null;
+    return payload as { userId: string; email: string; nome?: string; primeiro_acesso?: boolean; exp: number };
   } catch {
     return null;
   }
@@ -41,7 +50,7 @@ export async function verifyToken(token: string): Promise<{ userId: string; emai
 
 export function getTokenFromCookie(cookieHeader: string | null): string | null {
   if (!cookieHeader) return null;
-  const match = cookieHeader.match(/caipo_token=([^;]+)/);
+  const match = cookieHeader.match(/(?:^|;\s*)caipo_token=([^;]+)/);
   return match ? match[1] : null;
 }
 

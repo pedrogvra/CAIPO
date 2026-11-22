@@ -1,5 +1,15 @@
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
+
+@font-face { font-family: Poppins; src: url('/fonts/Poppins-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: Poppins; src: url('/fonts/Poppins-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: Poppins; src: url('/fonts/Poppins-SemiBold.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+@font-face { font-family: Poppins; src: url('/fonts/Poppins-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+
+.app-route { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; width: 100%; max-width: 100%; overflow-x: clip; }
+@media (prefers-reduced-motion: no-preference) {
+  .app-route-enter { animation: app-route-enter 250ms ease-out; }
+}
+@keyframes app-route-enter { from { opacity: .68; } to { opacity: 1; } }
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -36,16 +46,21 @@ body:has(.page-loading) .app-main {
   z-index: 100;
 }
 
-body:has(.page-loading) .sidebar-shell,
-body:has(.page-loading) .mobile-menu-toggle,
-body:has(.page-loading) .mobile-menu-backdrop {
-  display: none !important;
-}
-
 body {
   min-height: 100vh;
   font-family: 'Poppins', sans-serif;
   background: #091541;
+}
+
+.pomodoro-config-number {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.pomodoro-config-number::-webkit-inner-spin-button,
+.pomodoro-config-number::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 body::-webkit-scrollbar {
@@ -87,13 +102,13 @@ body::-webkit-scrollbar {
   .pomodoro-page {
     height: auto !important;
     min-height: 100%;
-    flex: 0 0 auto !important;
+    flex: 1 0 auto !important;
     overflow: visible !important;
     gap: 16px !important;
   }
 
   .pomodoro-card {
-    flex: 0 0 auto !important;
+    flex: 1 0 auto !important;
     min-height: 0 !important;
     overflow: visible !important;
     gap: 12px !important;
@@ -156,12 +171,12 @@ body::-webkit-scrollbar {
   .frequencia-page {
     height: auto !important;
     min-height: 100%;
-    flex: 0 0 auto !important;
+    flex: 1 0 auto !important;
     gap: 16px !important;
   }
 
   .frequencia-card {
-    flex: 0 0 auto !important;
+    flex: 1 0 auto !important;
     min-height: 0 !important;
     overflow: visible !important;
     gap: 20px !important;
@@ -313,6 +328,66 @@ body::-webkit-scrollbar {
 
 .cronograma-grid-scroll {
   min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.cronograma-day {
+  min-width: 0;
+  padding: 8px 6px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.cronograma-day--today {
+  background: #fff8d6;
+  border-color: #ffde68;
+}
+
+.cronograma-day-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+  border-bottom: 2px solid #1e55a8;
+  color: #1e55a8;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.cronograma-day--today .cronograma-day-heading { color: #091541; }
+
+.cronograma-today-badge {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #ffde68;
+  color: #091541;
+  font-size: 11px;
+}
+
+.cronograma-day-rest {
+  max-width: 160px;
+  margin-inline: auto;
+  padding: 8px 0;
+  color: #091541;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.cronograma-day-rest span {
+  display: block;
+  margin-top: 6px;
+  color: #5b657a;
+  font-size: 11px;
+  font-weight: 400;
 }
 
 @media (max-width: 900px) {
@@ -340,14 +415,14 @@ body::-webkit-scrollbar {
   .cronograma-page {
     height: auto !important;
     min-height: 100%;
-    flex: 0 0 auto !important;
+    flex: 1 0 auto !important;
     gap: 16px !important;
   }
 
   .cronograma-card {
     height: auto !important;
-    min-height: calc(100dvh - 150px);
-    flex: 0 0 auto !important;
+    min-height: 0;
+    flex: 1 0 auto !important;
     overflow: visible !important;
     gap: 10px;
     padding: 16px !important;
@@ -357,10 +432,11 @@ body::-webkit-scrollbar {
     font-size: clamp(26px, 7vw, 36px) !important;
     line-height: 1.2;
     margin-bottom: 2px !important;
+    padding-right: 64px;
   }
 
   .cronograma-content {
-    flex: 0 0 auto !important;
+    flex: 1 0 auto !important;
     min-height: 300px !important;
     overflow: hidden !important;
     padding: 12px !important;
@@ -532,122 +608,23 @@ input, button, select, textarea {
   font-family: 'Poppins', sans-serif;
 }
 
-:root {
-  --sidebar-width: 236px;
-  --page-padding: 24px;
-}
+.cronograma-days-help { margin: 0 0 12px; color: #e0eafb; font-size: 13px; line-height: 1.7; }
+.cronograma-days-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.cronograma-day-option { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-height: 72px; padding: 10px 6px; border: 2px dashed #a9bddb; border-radius: 10px; background: #102956; color: #f1f5ff; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.cronograma-day-status { font-size: 11px; line-height: 1.5; white-space: nowrap; }
+.cronograma-day-option--selected { border: 2px solid #ffde68; background: #ffde68; color: #091541; }
+.cronograma-day-option--unavailable { border: 2px dashed #91a6c6; background: repeating-linear-gradient(135deg, #192e52 0, #192e52 8px, #223b60 8px, #223b60 16px); color: #e0eafb; cursor: not-allowed; opacity: 1; }
+.cronograma-day-option:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+.cronograma-days-summary { margin-top: 12px; color: #ffde68; font-size: 13px; font-weight: 600; }
+.cronograma-days-change { margin-top: 12px; padding: 10px 0; min-height: 44px; border: 0; background: transparent; color: #ffde68; font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 
-@media (max-width: 900px) {
-  :root {
-    --sidebar-width: 0px;
-  }
+:root { --page-padding: 24px; }
 
-  button.mobile-menu-toggle {
-    position: fixed;
-    top: max(30px, calc(env(safe-area-inset-top, 0px) + 14px));
-    left: 14px;
-    z-index: 1002;
-    width: 38px;
-    height: 46px;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    gap: 5px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    cursor: pointer;
-    transition: opacity 160ms ease, visibility 160ms ease;
-  }
-
-  button.mobile-menu-toggle.mobile-menu-toggle-hidden {
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-  }
-
-  .mobile-menu-toggle span {
-    width: 27px;
-    height: 3px;
-    border-radius: 3px;
-    background: white;
-  }
-
-  .sidebar-shell {
-    width: 100vw !important;
-    height: 100vh !important;
-    height: 100dvh !important;
-    padding: 112px 24px 32px !important;
-    border-radius: 0 !important;
-    overflow-y: auto;
-    transform: translateX(-100%);
-    visibility: hidden;
-    transition: transform 220ms ease, visibility 220ms ease;
-    z-index: 1001 !important;
-    align-items: center;
-  }
-
-  .sidebar-shell.mobile-menu-open {
-    transform: translateX(0);
-    visibility: visible;
-  }
-
-  .sidebar-shell > div:first-child {
-    display: none !important;
-  }
-
-  .sidebar-shell > a {
-    width: min(100%, 420px) !important;
-    min-height: 60px !important;
-    padding: 12px 18px !important;
-    justify-content: flex-start;
-    border-bottom: 1px solid rgba(255,255,255,0.15);
-  }
-
-  .sidebar-shell span {
-    display: inline !important;
-    font-size: 19px !important;
-  }
-
-  .sidebar-shell > button {
-    width: min(100%, 420px) !important;
-    min-height: 60px;
-    margin-bottom: 36px;
-    padding: 12px 18px !important;
-    justify-content: flex-start;
-    color: white;
-    font-size: 19px;
-  }
-
-  .sidebar-shell > div:nth-last-child(2) {
-    flex: 1 1 auto !important;
-  }
-
-  button.mobile-menu-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
-    border: 0;
-    background: rgba(0,0,0,0.55);
-  }
-
-}
-
-.mobile-menu-toggle,
-.mobile-menu-backdrop {
-  display: none;
-}
-
-/* when sidebar is mounted, increase main padding to avoid overlap */
-.has-sidebar .app-main {
-  padding-left: calc(var(--sidebar-width) + var(--page-padding));
-}
-
-/* Minimal, colored scrollbar for the main app area */
+/* Hide the main scrollbar while preserving mouse, touch and keyboard scrolling. */
 .app-main::-webkit-scrollbar {
-  width: 10px;
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .app-main::-webkit-scrollbar-track {
@@ -662,7 +639,8 @@ input, button, select, textarea {
 }
 
 .app-main {
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   scrollbar-color: rgba(255,255,255,0.12) transparent;
   overflow: visible;
   padding-left: var(--page-padding);
@@ -671,14 +649,43 @@ input, button, select, textarea {
   padding-bottom: max(var(--page-padding), env(safe-area-inset-bottom, 0px));
 }
 
-/* when sidebar is mounted, increase main padding to avoid overlap */
-.has-sidebar .app-main {
-  padding-left: calc(var(--sidebar-width) + var(--page-padding));
-}
-
-/* Make images inside main responsive to avoid clipping */
-.app-main img {
+/* Keep image defaults below the responsive styles of each component. */
+:where(.app-main img) {
   max-width: 100%;
   height: auto;
   display: block;
+}
+
+/* Keep a real final flex item: scroll containers can lose trailing padding when pages grow. */
+@media (max-width: 900px) {
+  .app-main:has(:is(.cronograma-page, .pomodoro-page, .frequencia-page, .flashcards-page, .configuracoes-page, .dashboard-page)) {
+    height: 100dvh !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    padding-bottom: 0 !important;
+  }
+  .app-main:has(:is(.cronograma-page, .pomodoro-page, .frequencia-page, .flashcards-page, .configuracoes-page, .dashboard-page))::after {
+    content: '';
+    flex: 0 0 max(var(--page-padding), env(safe-area-inset-bottom, 0px));
+  }
+  .app-main:has(:is(.cronograma-page, .frequencia-page, .flashcards-page, .configuracoes-page, .dashboard-page)) > .app-route {
+    flex: 1 0 auto !important;
+    min-height: calc(100% - max(var(--page-padding), env(safe-area-inset-bottom, 0px)));
+  }
+  .pomodoro-page {
+    min-height: calc(100% - max(var(--page-padding), env(safe-area-inset-bottom, 0px))) !important;
+  }
+  .app-route > :is(.cronograma-page, .frequencia-page, .flashcards-page, .configuracoes-page, .dashboard-page) { min-height: 100% !important; }
+  .flashcards-page { flex: 1 0 auto; }
+  .configuracoes-page {
+    height: auto;
+    min-height: 100%;
+    flex: 1 0 auto;
+    gap: 16px;
+  }
+  .configuracoes-card {
+    flex: 1 0 auto !important;
+    overflow: visible !important;
+  }
+  .configuracoes-card > h1 { font-size: clamp(26px, 7vw, 32px) !important; }
 }

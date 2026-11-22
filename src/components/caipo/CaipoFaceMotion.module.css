@@ -1,0 +1,56 @@
+.openEye { display: none; }
+
+.studyWinkEye { animation: study-wink-eye-layer 1050ms linear both; }
+.studyPupil { transform-box: view-box; animation: study-wink-pupil 1050ms ease-in-out both; }
+.studyClosedEye { animation: study-wink-trace 1050ms ease-out both; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .openEye {
+    display: inline;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: wink-eye 1050ms ease-in-out both;
+  }
+
+  .closedEye { animation: wink-mark 1050ms linear both; }
+
+  .startledBrows { animation: startled-brows 180ms ease-out both; }
+  .startledMouth { animation: startled-mouth 240ms ease-out both; }
+}
+
+@keyframes wink-eye {
+  0%, 100% { transform: scaleY(1); opacity: 1; }
+  22%, 78% { transform: scaleY(.07); opacity: 1; }
+  23%, 77% { transform: scaleY(.07); opacity: 0; }
+}
+
+@keyframes wink-mark {
+  0%, 22%, 78%, 100% { opacity: 0; }
+  24%, 76% { opacity: 1; }
+}
+
+@keyframes study-wink-eye-layer {
+  0%, 100% { opacity: 0; }
+  4%, 96% { opacity: 1; }
+}
+
+@keyframes study-wink-pupil {
+  0%, 100% { transform: scaleY(1); opacity: 1; }
+  16%, 84% { transform: scaleY(.09); opacity: .8; }
+  19%, 81% { transform: scaleY(.09); opacity: 0; }
+}
+
+@keyframes study-wink-trace {
+  0%, 13%, 88%, 100% { opacity: 0; }
+  19%, 80% { opacity: 1; }
+}
+
+@keyframes startled-brows {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes startled-mouth {
+  from { clip-path: inset(50% 0) fill-box; }
+  to { clip-path: inset(0) fill-box; }
+}

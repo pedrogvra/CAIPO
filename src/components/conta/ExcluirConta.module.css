@@ -1,0 +1,23 @@
+.dialogo { --dialogo-altura: 353px; }
+.formulario { display: flex; flex: 1; flex-direction: column; gap: 24px; margin-top: 38px; }
+.campo { display: grid; gap: 6px; }
+.campo label { font-size: 14px; font-weight: 500; line-height: 20px; }
+.entrada { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.entrada input { grid-area: 1 / 1 / 2 / 3; min-height: 49px; padding-right: 44px; }
+.entrada button { position: relative; grid-area: 1 / 2; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+.entrada button:focus-visible { outline: 2px solid var(--caipo-link, #1e55a8); }
+:global([data-theme='dark']) .entrada img { content: url('/configuracoes/mostrar-senha-escuro.svg'); }
+.erro { color: #922f43; font-size: 13px; }
+:global([data-theme='dark']) .erro { color: #ffb4c3; }
+.acoes { margin: auto 0 6px; }
+.acoes > button:first-child { min-width: 115px; }
+.acoes > button:last-child { min-width: 172px; }
+
+@media (max-width: 1023px) {
+  .formulario { gap: 14px; margin: 0; }
+  .campo { gap: 5px; }
+  .campo label { font-size: 13px; line-height: 19px; }
+  .entrada input { min-height: 48px; padding-right: 13px; }
+  .entrada button { display: none; }
+  .acoes { margin: 0; }
+}

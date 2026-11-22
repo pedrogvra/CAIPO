@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createToken } from '@/lib/auth';
+import { sessionCookieOptions } from '@/lib/session-cookie';
 import { getSupabaseConnectionStatus, supabaseInsert } from '@/lib/supabase-data';
 import { validarNome } from '@/lib/validacaoNome';
+import { validarSenha } from '@/lib/validacaoSenha';
 
 export async function POST(req: NextRequest) {
   try {
@@ -17,15 +19,19 @@ export async function POST(req: NextRequest) {
     if (erroNome) {
       return NextResponse.json({ error: erroNome }, { status: 400 });
     }
+    if (typeof senha !== 'string' || typeof confirmar_senha !== 'string') {
+      return NextResponse.json({ error: 'Informe uma senha válida.' }, { status: 400 });
+    }
     if (senha !== confirmar_senha) {
       return NextResponse.json({ error: 'As senhas não coincidem.' }, { status: 400 });
     }
-    if (senha.length < 6) {
-      return NextResponse.json({ error: 'A senha deve ter pelo menos 6 caracteres.' }, { status: 400 });
+    const erroSenha = validarSenha(senha);
+    if (erroSenha) {
+      return NextResponse.json({ error: erroSenha }, { status: 400 });
     }
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
+    const { url: supabaseUrl } = getSupabaseConnectionStatus();
+    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE?.trim();
 
     if (!supabaseUrl || !supabaseKey) {
       return NextResponse.json({ error: 'Não foi possível conectar ao Supabase.' }, { status: 500 });
@@ -85,13 +91,7 @@ export async function POST(req: NextRequest) {
     const responsePayload = NextResponse.json({
       usuario: { id: user.id, nome: nomeUsuario, email: user.email || email.toLowerCase(), primeiro_acesso: true },
     });
-    responsePayload.cookies.set('caipo_token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24 * 7,
-      path: '/',
-    });
+    responsePayload.cookies.set('caipo_token', token, sessionCookieOptions(req));
     return responsePayload;
   } catch (err) {
     console.error('Register error:', err);

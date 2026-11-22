@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
         const registrosParaLimpar = await supabaseSelect<ConversaLegada[]>('conversas_caipo', { select: 'id,contexto', usuario_id: `eq.${payload.userId}` }) || [];
         await Promise.all(registrosParaLimpar
           .filter((registro) => registro.id && registro.contexto?.startsWith('frequencia|') && registro.contexto.split('|')[1] < data)
-          .map((registro) => supabaseDelete('conversas_caipo', { id: `eq.${registro.id}` })));
+          .map((registro) => supabaseDelete('conversas_caipo', { id: `eq.${registro.id}`, usuario_id: `eq.${payload.userId}` })));
       } catch (cleanupLegacyError) {
         console.warn('Não foi possível limpar respostas antigas do histórico legado.', cleanupLegacyError);
       }

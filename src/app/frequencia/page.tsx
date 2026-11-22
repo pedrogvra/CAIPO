@@ -1,803 +1,282 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import type { CSSProperties } from 'react';
-import { useRouter } from 'next/navigation';
-import { useAuth } from '@/contexts/AuthContext';
-import HeaderUsuario from '@/components/layout/HeaderUsuario';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
-import caipoBoneco from '../../../assets/Caipo boneco.svg';
-import arrowIcon from '../../../assets/icons/angulo-direito.svg';
-import chamaIcon from '../../../assets/icons/chama.svg';
-import trofeuIcon from '../../../assets/icons/trofeu.svg';
-import livrosIcon from '../../../assets/icons/livros.svg';
-import despertadorIcon from '../../../assets/icons/despertador.svg';
-import alvoIcon from '../../../assets/icons/seta-de-alvo.svg';
-import tomateIcon from '../../../assets/icons/tomate.svg';
-import verificarIcon from '../../../assets/icons/verificar.svg';
-import cruzIcon from '../../../assets/icons/cruz.svg';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import ConversaCaipo from '@/components/caipo/ConversaCaipo';
+import { useAcompanhamentoCaipo } from '@/components/caipo/AcompanhamentoCaipo';
+import PainelDialogo from '@/components/conta/PainelDialogo';
+import { SkeletonPagina } from '@/components/layout/Carregamento';
+import { useTutorialCaipo } from '@/components/tutorial/TutorialCaipoProvider';
+import { frequenciaTutorial } from '@/lib/tutorial-exemplos';
+import controles from '@/components/conta/PainelDialogo.module.css';
+import { useAuth } from '@/contexts/AuthContext';
+import { useDataLocal } from '@/hooks/useDataLocal';
+import { dataLocalIso, dataValida } from '@/lib/cronograma-acompanhamento';
+import type { TipoAcompanhamento } from '@/types/acompanhamento-caipo';
+import { PainelEstatisticas, PainelSequencia, formatarSemana, type FrequenciaData } from './PaineisFrequencia';
+import styles from './frequencia.module.css';
 
-interface OfensivaData {
-  streak_atual: number;
-  maior_streak: number;
-  frequencia_ativa: boolean;
+type PainelFrequencia = 'sequencia' | 'estatisticas' | 'registros';
+
+function GraficoSemana({ dias, hoje }: { dias: FrequenciaData['week']; hoje: string | null }) {
+  const maximo = Math.max(0, ...dias.map(dia => dia.minutes));
+  const passo = Math.max(20, Math.ceil(maximo / 80) * 20);
+  const escala = [4, 3, 2, 1, 0].map(nivel => nivel * passo);
+
+  return (
+    <div className={styles.grafico}>
+      <div className={styles.linhas} aria-hidden="true">
+        {escala.map(valor => <div key={valor}><span>{valor}</span></div>)}
+      </div>
+      <ul className={styles.barras} aria-label="Minutos por dia da semana">
+        {dias.map(dia => (
+          <li key={dia.date} className={styles.barraDia}>
+            <div className={styles.barraArea}>
+              <div
+                className={styles.barra}
+                data-hoje={dia.date === hoje}
+                data-vazio={dia.minutes === 0}
+                style={{ height: `${dia.minutes / (passo * 4) * 100}%` }}
+              >
+                <span className={styles.valorBarra}>{dia.minutes}</span>
+              </div>
+            </div>
+            <span className={styles.diaBarra}>{dia.label}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
-
-interface FrequenciaData {
-  has_history: boolean;
-  streak: { current: number; best: number };
-  week: Array<{ date: string; label: string; studied: boolean; minutes: number }>;
-  stats: { studied_days: number; total_minutes: number; routine_percent: number | null; pomodoros: number };
-  previous_week_minutes: number;
-  difference_minutes: number;
-}
-
-type PainelFrequencia = 'sequencia' | 'estatisticas' | null;
-
-type MensagemChat = { id: string; autor: 'caipo' | 'usuario'; texto: string };
-
-type PerguntaCaipo = {
-  id: string;
-  pergunta: string;
-  opcoes?: string[];
-  resposta?: string;
-};
-
-const BANCO_PERGUNTAS: PerguntaCaipo[] = [
-  {
-    id: 'q1',
-    pergunta: 'Como foi o seu foco no Pomodoro de hoje?',
-    opcoes: ['Muito bom!', 'Razoável', 'Tive dificuldade para focar'],
-  },
-  {
-    id: 'q2',
-    pergunta: 'O que mais te atrapalhou para se concentrar hoje?',
-    opcoes: ['O celular', 'Barulho ao redor', 'Cansaço', 'Nada, fluiu bem!'],
-  },
-  {
-    id: 'q3',
-    pergunta: 'Qual matéria você achou mais difícil hoje?',
-    opcoes: ['Matemática', 'Português', 'Ciências', 'História', 'Outra'],
-  },
-  {
-    id: 'q4',
-    pergunta: 'O que você pretende fazer de diferente amanhã para estudar ainda melhor?',
-    opcoes: ['Estudar mais cedo', 'Evitar o celular', 'Fazer mais pausas', 'Organizar o ambiente'],
-  },
-];
-
-const REACOES_CAIPO = [
-  'Entendi! Obrigado por compartilhar isso comigo.',
-  'Que legal! Cada dia conta.',
-  'Anotado! Você está indo muito bem.',
-  'Continue assim! Estou orgulhoso de você.',
-];
-
-const MENSAGEM_FINAL_CAIPO =
-  'Obrigado por conversar comigo! Você está construindo um hábito incrível. Nos vemos amanhã!';
-
-const FILTRO_AZUL_ESCURO =
-  'brightness(0) saturate(100%) invert(8%) sepia(34%) saturate(1367%) hue-rotate(183deg) brightness(96%) contrast(99%)';
-const SOMBRA_CARD = '6px 6px 10.6px rgba(0, 0, 0, 0.25)';
-const FILTRO_VERDE = 'brightness(0) saturate(100%) invert(58%) sepia(56%) saturate(669%) hue-rotate(75deg) brightness(91%) contrast(88%)';
-const FILTRO_VERMELHO = 'brightness(0) saturate(100%) invert(35%) sepia(86%) saturate(1961%) hue-rotate(337deg) brightness(91%) contrast(92%)';
-const FILTRO_BRANCO = 'brightness(0) saturate(100%) invert(1)';
-const MENSAGEM_SEM_HISTORICO = 'Ainda não temos dados suficientes para mostrar suas estatísticas. Comece seu primeiro estudo e eu vou acompanhar seu progresso com você!';
-
-const gerarId = () => `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-
-const formatarTempo = (minutos: number) => {
-  const horas = Math.floor(minutos / 60);
-  const resto = minutos % 60;
-  if (horas === 0) return `${resto}min`;
-  if (resto === 0) return `${horas}h`;
-  return `${horas}h ${resto}min`;
-};
-
-const obterDataLocal = () => {
-  const partes = new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date());
-  const valores = Object.fromEntries(partes.map(({ type, value }) => [type, value]));
-  return `${valores.year}-${valores.month}-${valores.day}`;
-};
 
 export default function FrequenciaPage() {
   const router = useRouter();
   const { usuario, loading } = useAuth();
-  const [ofensiva, setOfensiva] = useState<OfensivaData>({ streak_atual: 0, maior_streak: 0, frequencia_ativa: false });
-  const [isCompact, setIsCompact] = useState(false);
-  const [frequenciaAtiva, setFrequenciaAtiva] = useState<boolean | null>(null);
-  const [frequenciaData, setFrequenciaData] = useState<FrequenciaData | null>(null);
-  const [painelAberto, setPainelAberto] = useState<PainelFrequencia>(null);
-
+  const acompanhamento = useAcompanhamentoCaipo();
+  const demonstracao = Boolean(useTutorialCaipo()?.demonstracao);
+  const dataLocal = useDataLocal();
+  const dia = dataLocal ? dataLocalIso(dataLocal) : null;
+  const usuarioId = usuario?.id;
+  const [frequenciaReal, setFrequencia] = useState<FrequenciaData | null>(null);
+  const [falha, setFrequenciaErro] = useState(false);
+  const frequencia = demonstracao && dataLocal ? frequenciaTutorial(dataLocal) : frequenciaReal;
+  const frequenciaErro = !demonstracao && falha;
+  const [painelAberto, setPainelAberto] = useState<PainelFrequencia | null>(null);
   const [chatAberto, setChatAberto] = useState(false);
-  const [mensagens, setMensagens] = useState<MensagemChat[]>([]);
-  const [indicePergunta, setIndicePergunta] = useState(0);
-  const [reacaoAtual, setReacaoAtual] = useState(0);
-  const [caipoDigitando, setCaipoDigitando] = useState(false);
-  const chatRef = useRef<HTMLDivElement | null>(null);
-  const enviandoRef = useRef(false);
+  const verificouAtalho = useRef(false);
 
   useEffect(() => {
     if (!loading && !usuario) router.push('/login');
   }, [usuario, loading, router]);
 
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 819px)');
-    const atualizar = () => setIsCompact(mq.matches);
-    atualizar();
-    mq.addEventListener('change', atualizar);
-    return () => mq.removeEventListener('change', atualizar);
-  }, []);
+    if (!usuarioId || !dia || demonstracao) return;
 
-  useEffect(() => {
-    if (!usuario) return;
-    const atualizarFrequencia = () => {
-      fetch('/api/frequencia', { headers: { 'x-time-zone': Intl.DateTimeFormat().resolvedOptions().timeZone } })
-        .then((r) => r.json())
-        .then((data: FrequenciaData) => {
-          setFrequenciaData(data);
-          setOfensiva({
-            streak_atual: data.streak.current,
-            maior_streak: data.streak.best,
-            frequencia_ativa: data.streak.current > 0,
-          });
-          setFrequenciaAtiva(data.streak.current > 0);
-        })
-        .catch(() => {
-          setFrequenciaData(null);
-          setFrequenciaAtiva(false);
+    let cancelado = false;
+    let pedido: AbortController | null = null;
+
+    const atualizarFrequencia = async () => {
+      pedido?.abort();
+      const atual = new AbortController();
+      pedido = atual;
+
+      try {
+        const response = await fetch('/api/frequencia', {
+          cache: 'no-store',
+          signal: atual.signal,
+          headers: { 'x-time-zone': Intl.DateTimeFormat().resolvedOptions().timeZone },
         });
+        if (!response.ok) throw new Error('Não foi possível carregar a frequência.');
+
+        const data = await response.json() as FrequenciaData;
+        if (cancelado || atual.signal.aborted) return;
+        if (typeof data.has_history !== 'boolean' || !data.streak || !Number.isInteger(data.streak.current) || !Number.isInteger(data.streak.best) || typeof data.streak.active !== 'boolean') {
+          throw new Error('Frequência inválida.');
+        }
+        setFrequencia(data);
+        setFrequenciaErro(false);
+        if (!verificouAtalho.current) {
+          verificouAtalho.current = true;
+          if (new URLSearchParams(window.location.search).get('ver') === 'sequencia') setPainelAberto('sequencia');
+        }
+      } catch {
+        if (cancelado || atual.signal.aborted) return;
+        setFrequenciaErro(true);
+      }
     };
-    atualizarFrequencia();
-    const intervalo = window.setInterval(atualizarFrequencia, 30000);
-    return () => window.clearInterval(intervalo);
-  }, [usuario]);
 
-  useEffect(() => {
-    const el = chatRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [mensagens, chatAberto]);
+    const aoVoltar = () => { if (document.visibilityState === 'visible') void atualizarFrequencia(); };
+    const aoRegistrarFoco = (event: Event) => {
+      if ((event as CustomEvent<{ usuarioId?: string }>).detail?.usuarioId === usuarioId) void atualizarFrequencia();
+    };
 
-  if (loading || !usuario)
-    return (
-      <div className="page-loading" style={{ minHeight: '100vh', background: '#091541', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ color: 'white', fontSize: 24, fontFamily: 'Poppins', fontWeight: 600 }}>Carregando...</div>
-      </div>
-    );
+    void Promise.resolve().then(() => { if (!cancelado) void atualizarFrequencia(); });
+    const intervalo = window.setInterval(aoVoltar, 30000);
+    window.addEventListener('focus', aoVoltar);
+    document.addEventListener('visibilitychange', aoVoltar);
+    window.addEventListener('caipo:foco-registrado', aoRegistrarFoco);
 
-  const ativa = frequenciaAtiva === true;
+    return () => {
+      cancelado = true;
+      pedido?.abort();
+      window.clearInterval(intervalo);
+      window.removeEventListener('focus', aoVoltar);
+      document.removeEventListener('visibilitychange', aoVoltar);
+      window.removeEventListener('caipo:foco-registrado', aoRegistrarFoco);
+    };
+  }, [usuarioId, dia, demonstracao]);
 
-  const abrirChat = () => {
-    if (chatAberto) return;
-    const primeira = BANCO_PERGUNTAS[0];
-    setMensagens([
-      {
-        id: gerarId(),
-        autor: 'caipo',
-        texto: 'Oi! Eu sou o Caipo! Que bom te ver por aqui. Vou te fazer algumas perguntinhas sobre os seus estudos, pode ser?',
-      },
-      ...(primeira ? [{ id: gerarId(), autor: 'caipo' as const, texto: primeira.pergunta }] : []),
-    ]);
-    setIndicePergunta(0);
-    setReacaoAtual(0);
-    setCaipoDigitando(false);
-    enviandoRef.current = false;
-    setChatAberto(true);
+  if (loading || !usuario || (!frequencia && !frequenciaErro)) return <SkeletonPagina pagina="frequencia" />;
+
+  const ativa = frequencia?.streak.active === true;
+  const temHistorico = frequencia?.has_history === true;
+  const painelAcompanhamento = acompanhamento?.usuarioId === usuario.id ? acompanhamento.painel : null;
+  const acompanhamentoPronto = Boolean(painelAcompanhamento && !acompanhamento?.carregando && !acompanhamento?.erro);
+  const fecharPainel = () => setPainelAberto(null);
+  const mostrarRegistros = () => setPainelAberto('registros');
+  const abrirAcompanhamento = (tipo: TipoAcompanhamento) => {
+    fecharPainel();
+    acompanhamento?.abrir(tipo);
   };
 
-  const enviarResposta = (opcao: string) => {
-    const texto = opcao.trim();
-    if (!texto || indicePergunta >= BANCO_PERGUNTAS.length) return;
-    if (enviandoRef.current) return;
-    enviandoRef.current = true;
-    setCaipoDigitando(true);
+  const acoesRegistros = (
+    <>
+      <button type="button" className={`${controles.botao} ${styles.botaoRegistros}`} data-tutorial="frequencia-feedback" onClick={mostrarRegistros}>Meus registros</button>
+      <button type="button" className={`${styles.atalho} ${styles.registrar}`} data-tutorial="frequencia-registro-diario" onClick={() => abrirAcompanhamento('diario')} disabled={!demonstracao && !acompanhamentoPronto}>
+        Registrar meu dia <span aria-hidden="true">→</span>
+      </button>
+    </>
+  );
 
-    const perguntaAtual = BANCO_PERGUNTAS[indicePergunta];
-
-    setMensagens((prev) => [...prev, { id: gerarId(), autor: 'usuario', texto }]);
-
-    const proximo = indicePergunta + 1;
-    setIndicePergunta(proximo);
-
-    const reacao = perguntaAtual.resposta ?? REACOES_CAIPO[reacaoAtual % REACOES_CAIPO.length];
-    setReacaoAtual((r) => r + 1);
-
-    window.setTimeout(() => {
-      const proximaPergunta = BANCO_PERGUNTAS[proximo];
-      if (proximaPergunta) {
-        setMensagens((prev) => [
-          ...prev,
-          { id: gerarId(), autor: 'caipo', texto: reacao },
-          { id: gerarId(), autor: 'caipo', texto: proximaPergunta.pergunta },
-        ]);
-      } else {
-        setMensagens((prev) => [...prev, { id: gerarId(), autor: 'caipo', texto: MENSAGEM_FINAL_CAIPO }]);
-      }
-      enviandoRef.current = false;
-      setCaipoDigitando(false);
-    }, 450);
-  };
-
-  const botoes = [
-    { id: 'sequencia', texto: 'Ver minha sequência de estudos', acao: () => setPainelAberto('sequencia') },
-    { id: 'estatisticas', texto: 'Minhas estatísticas da semana', acao: () => setPainelAberto('estatisticas') },
-    { id: 'conversar', texto: 'Conversar com o Caipo', acao: abrirChat },
-  ];
-
-  const cardStyle: CSSProperties = {
-    flex: 1,
-    width: '100%',
-    minHeight: 0,
-    position: 'relative',
-    background: 'linear-gradient(45deg, #1E55A8 27%, #0C3067 100%)',
-    boxShadow: SOMBRA_CARD,
-    borderRadius: 20,
-    padding: 'var(--page-padding)',
-    paddingBottom: 'calc(var(--page-padding) * 2)',
-    display: 'flex',
-    flexDirection: isCompact ? 'column' : 'row',
-    gap: isCompact ? 24 : 32,
-    overflowY: 'auto',
-    scrollbarWidth: 'none',
-    msOverflowStyle: 'none',
-  };
-
-  const botaoEstilo: CSSProperties = {
-    width: '100%',
-    maxWidth: 470,
-    height: 65,
-    background: '#F8FF87',
-    boxShadow: SOMBRA_CARD,
-    borderRadius: 20,
-    border: 'none',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: '0 18px',
-    fontFamily: 'Poppins',
-  };
-
-  const balaoEstilo: CSSProperties = isCompact
-    ? {
-        position: 'relative',
-        marginBottom: 8,
-        background: 'white',
-        borderRadius: 12,
-        padding: '10px 18px',
-        color: '#091541',
-        fontSize: 18,
-        fontWeight: 700,
-        fontFamily: 'Poppins',
-        lineHeight: '24px',
-        textAlign: 'center',
-        width: 'min(70vw, 250px)',
-        maxWidth: 250,
-        boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-      }
-    : {
-        position: 'relative',
-        marginBottom: 6,
-        background: 'white',
-        borderRadius: 12,
-        padding: '14px 22px',
-        color: '#091541',
-        fontSize: 20,
-        fontWeight: 600,
-        fontFamily: 'Poppins',
-        lineHeight: '30px',
-        maxWidth: 280,
-        boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-      };
-
-  const rabinhoEstilo: CSSProperties = isCompact
-    ? {
-        position: 'absolute',
-        top: -8,
-        left: '50%',
-        transform: 'translateX(-50%) rotate(45deg)',
-        width: 16,
-        height: 16,
-        background: 'white',
-        borderRadius: 2,
-      }
-    : {
-        position: 'absolute',
-        top: -8,
-        left: '50%',
-        transform: 'translateX(-50%) rotate(45deg)',
-        width: 16,
-        height: 16,
-        background: 'white',
-        borderRadius: 2,
-      };
-
-  const opcoesAtuais = indicePergunta < BANCO_PERGUNTAS.length ? BANCO_PERGUNTAS[indicePergunta]?.opcoes : undefined;
+  const periodoDiario = painelAcompanhamento && dataValida(painelAcompanhamento.hoje)
+    ? new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+        .format(new Date(`${painelAcompanhamento.hoje}T12:00:00Z`))
+        .replace(/-feira/, '')
+        .replace(/^./, letra => letra.toUpperCase())
+    : null;
+  const periodoSemanal = painelAcompanhamento && formatarSemana(painelAcompanhamento.semanal.inicio, painelAcompanhamento.semanal.fim);
+  const dialogoRegistros = [
+    { tipo: 'diario', titulo: 'Registro diário', periodo: periodoDiario, disponivel: true },
+    { tipo: 'semanal', titulo: 'Revisão semanal', periodo: periodoSemanal, disponivel: painelAcompanhamento?.semanal.disponivel },
+  ] as const;
 
   return (
-    <div className="frequencia-page flex flex-1 flex-col h-full w-full gap-6 bg-transparent">
-      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <HeaderUsuario />
-      </div>
+    <div className={`${styles.pagina} caipo-content-in`} data-estudo="frequencia" data-tutorial="frequencia-painel" inert={demonstracao}>
+      {frequenciaErro && (
+        <p className={styles.aviso} role="alert">
+          Não foi possível atualizar sua frequência. {frequencia ? 'Mantivemos os últimos dados carregados.' : 'Seus dados estão indisponíveis no momento.'}
+        </p>
+      )}
 
-      <div className="frequencia-card" style={cardStyle}>
-        <div
-          className="frequencia-content"
-          style={{
-            flex: isCompact ? '1 1 auto' : '1 1 50%',
-            minWidth: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            gap: 24,
-          }}
-        >
+      <section className={styles.sequencia} data-ativa={ativa} data-tutorial="frequencia-resumo">
+        <header className={styles.sequenciaCabecalho}>
+          <h1>Frequência</h1>
+          <p className={styles.estado}>{frequencia ? ativa ? 'ativada' : 'desativada' : 'indisponível'}</p>
+        </header>
+        <p className={styles.dias}><strong>{frequencia?.streak.current ?? '—'}</strong> <span>{frequencia?.streak.current === 1 ? 'dia' : 'dias'}</span></p>
+        <div className={styles.sequenciaRodape}>
+          <div className={styles.recorde}>
+            <span>Melhor sequência</span>
+            <strong>{frequencia ? `${frequencia.streak.best} ${frequencia.streak.best === 1 ? 'dia' : 'dias'}` : '—'}</strong>
+          </div>
+          <button type="button" className={`${controles.botao} ${styles.sequenciaBotao}`} data-tutorial="frequencia-sequencia" onClick={() => setPainelAberto('sequencia')} disabled={!frequencia}>
+            Ver sequência
+          </button>
+        </div>
+      </section>
+
+      {!temHistorico && frequencia && (
+        <section className={styles.primeiraSessao} aria-labelledby="frequencia-primeiro-foco" data-tutorial="frequencia-tempo">
           <div>
-            <div style={{ fontSize: isCompact ? 28 : 36, fontWeight: 600, marginBottom: isCompact ? 8 : 12, fontFamily: 'Poppins' }}>
-              <span style={{ color: 'white' }}>Frequência </span>
-              <span style={{ color: ativa ? '#FFDE68' : 'rgba(255,255,255,0.75)' }}>
-                {ativa ? 'ativada' : 'desativada'}
-              </span>
-            </div>
+            <h2 id="frequencia-primeiro-foco">Comece com uma sessão de foco</h2>
+            <p>Conclua uma sessão no Pomodoro para iniciar sua sequência e ver as estatísticas da semana.</p>
+          </div>
+          <Link href="/pomodoro" className={`${controles.botao} ${controles.principal}`}>Abrir Pomodoro</Link>
+        </section>
+      )}
 
-            <div style={{ display: 'flex', alignItems: 'flex-start', marginBottom: 12 }}>
-              <span style={{ color: ativa ? '#FFDE68' : 'rgba(255,222,104,0.58)', fontSize: isCompact ? 96 : 128, fontWeight: 600, lineHeight: 1, fontFamily: 'Poppins' }}>
-                {ofensiva.streak_atual}
-              </span>
-              <span
-                style={{
-                  color: ativa ? '#FFDE68' : 'rgba(255,222,104,0.58)',
-                  fontSize: isCompact ? 56 : 80,
-                  fontWeight: 600,
-                  lineHeight: 1,
-                  fontFamily: 'Poppins',
-                  marginLeft: isCompact ? 12 : 15,
-                  marginTop: isCompact ? 25 : 36,
-                }}
-              >
-                {ofensiva.streak_atual === 1 ? 'dia' : 'dias'}
-              </span>
-            </div>
-
-            {!ativa && (
-              <div
-                style={{
-                  maxWidth: 470,
-                  background: 'rgba(255,255,255,0.1)',
-                  border: '1px solid rgba(255,255,255,0.25)',
-                  borderRadius: 16,
-                  padding: '14px 18px',
-                  marginBottom: 16,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  gap: 10,
-                }}
-              >
-                <div style={{ color: 'white', fontSize: 16, fontWeight: 600, lineHeight: '24px', fontFamily: 'Poppins' }}>
-                  Sua frequência será ativada quando você concluir uma sessão completa no modo Foco.
-                </div>
-                <button
-                  type="button"
-                  onClick={() => router.push('/pomodoro')}
-                  style={{
-                    background: '#FFDE68',
-                    color: '#091541',
-                    border: 'none',
-                    borderRadius: 10,
-                    padding: '10px 20px',
-                    fontSize: 14,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    fontFamily: 'Poppins',
-                  }}
-                >
-                  Ir para o Pomodoro
+      {temHistorico && frequencia && (
+        <div className={styles.atividade}>
+          <section className={styles.tempo} aria-labelledby="frequencia-tempo" data-tutorial="frequencia-tempo">
+            <h2 id="frequencia-tempo">Tempo de estudo</h2>
+            {ativa ? (
+              <>
+                <p>Minutos registrados nesta semana</p>
+                <GraficoSemana dias={frequencia.week} hoje={dia} />
+                <button className={styles.atalho} type="button" data-tutorial="frequencia-estatisticas" onClick={() => setPainelAberto('estatisticas')}>
+                  Ver estatísticas <span aria-hidden="true">→</span>
                 </button>
-              </div>
-            )}
-
-            <div style={{ color: 'rgba(255,255,255,0.75)', fontSize: 16, fontWeight: 600, marginBottom: 20, fontFamily: 'Poppins' }}>
-              Maior sequência de estudos: {ofensiva.maior_streak}
-            </div>
-
-            <div
-              style={{
-                color: 'white',
-                fontSize: isCompact ? 24 : 32,
-                fontWeight: 600,
-                lineHeight: isCompact ? '34px' : '48px',
-                maxWidth: 470,
-                fontFamily: 'Poppins',
-              }}
-            >
-              Que tal conversar com o Caipo?
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 26, paddingBottom: isCompact ? 12 : 24 }}>
-            {botoes.map((b) => (
-              <button className="frequencia-action-button" key={b.id} type="button" onClick={b.acao} style={botaoEstilo}>
-                <span style={{ color: '#091541', fontSize: 20, fontWeight: 600, fontFamily: 'Poppins' }}>{b.texto}</span>
-                <Image src={arrowIcon} alt="Abrir" width={29} height={29} style={{ filter: FILTRO_AZUL_ESCURO }} />
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div
-          className="frequencia-caipo"
-          style={{
-            flex: isCompact ? '0 0 auto' : '1 1 50%',
-            width: isCompact ? '100%' : '100%',
-            maxWidth: isCompact ? 360 : 'none',
-            minWidth: 0,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            position: 'relative',
-            paddingBottom: isCompact ? 8 : 16,
-            margin: isCompact ? '0 auto' : '0 auto',
-            alignSelf: isCompact ? 'center' : 'stretch',
-          }}
-        >
-          <div
-            style={{
-              position: 'relative',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              minWidth: 0,
-              width: '100%',
-              height: isCompact ? 'auto' : '100%',
-              gap: 30,
-              marginTop: 50,
-            }}
-          >
-            <Image
-              src={caipoBoneco}
-              alt="Caipo"
-              width={isCompact ? 220 : 260}
-              height={isCompact ? 220 : 260}
-              style={{
-                objectFit: 'contain',
-                width: isCompact ? 'min(70vw, 220px)' : 260,
-                height: 'auto',
-                display: 'block',
-                margin: '0 auto',
-              }}
-            />
-            <div style={balaoEstilo}>
-              Vamos estudar?
-              <div style={rabinhoEstilo} />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {painelAberto && frequenciaData && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={painelAberto === 'sequencia' ? 'Minha sequência de estudos' : 'Minhas estatísticas da semana'}
-          onClick={() => setPainelAberto(null)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 900,
-            background: 'rgba(0,0,0,0.7)',
-            padding: isCompact ? 12 : 24,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: 760,
-              maxHeight: 'calc(100vh - 32px)',
-              overflowY: 'auto',
-              background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-              borderRadius: 20,
-              padding: isCompact ? 18 : 28,
-              boxShadow: '0 8px 40px rgba(0,0,0,0.4)',
-              color: 'white',
-              fontFamily: 'Poppins',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 22 }}>
-              <h2 style={{ margin: 0, fontSize: isCompact ? 22 : 30, fontWeight: 600 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <Image src={painelAberto === 'sequencia' ? chamaIcon : livrosIcon} alt="" width={30} height={30} style={{ filter: FILTRO_BRANCO }} />
-                  {painelAberto === 'sequencia' ? 'Minha sequência de estudos' : 'Minhas estatísticas da semana'}
-                </span>
-              </h2>
-              <button
-                type="button"
-                aria-label="Fechar painel"
-                onClick={() => setPainelAberto(null)}
-                style={{ background: 'transparent', border: 'none', color: 'white', cursor: 'pointer', fontSize: 28, lineHeight: 1 }}
-              >
-                ×
-              </button>
-            </div>
-
-            {!frequenciaData.has_history ? (
-              <div style={{ background: 'rgba(255,255,255,0.12)', borderRadius: 16, padding: 20, lineHeight: '26px', fontWeight: 600 }}>
-                <span style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                  <Image src={caipoBoneco} alt="Caipo" width={30} height={30} style={{ objectFit: 'contain', flexShrink: 0 }} />
-                  {MENSAGEM_SEM_HISTORICO}
-                </span>
-              </div>
-            ) : painelAberto === 'sequencia' ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: isCompact ? '1fr' : '1fr 1fr', gap: 14 }}>
-                  <div style={{ background: '#F8FF87', color: '#091541', borderRadius: 16, padding: 18 }}>
-                    <div style={{ fontSize: 15, fontWeight: 600 }}>Sequência atual</div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: isCompact ? 38 : 48, fontWeight: 700, lineHeight: 1.1, marginTop: 6 }}><Image src={chamaIcon} alt="" width={isCompact ? 36 : 46} height={isCompact ? 36 : 46} />{frequenciaData.streak.current} {frequenciaData.streak.current === 1 ? 'dia' : 'dias'}</div>
-                  </div>
-                  <div style={{ background: 'rgba(255,255,255,0.12)', borderRadius: 16, padding: 18 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 15, fontWeight: 600 }}><Image src={trofeuIcon} alt="" width={18} height={18} style={{ filter: FILTRO_BRANCO }} />Melhor sequência</div>
-                    <div style={{ fontSize: isCompact ? 32 : 40, fontWeight: 700, lineHeight: 1.1, marginTop: 6 }}>{frequenciaData.streak.best} {frequenciaData.streak.best === 1 ? 'dia' : 'dias'}</div>
-                  </div>
-                </div>
-                <div>
-                  <h3 style={{ margin: '0 0 12px', fontSize: 19, fontWeight: 600 }}>Calendário semanal</h3>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: isCompact ? 4 : 8 }}>
-                    {frequenciaData.week.map((day) => {
-                      const atual = day.date === obterDataLocal();
-                      return (
-                        <div key={day.date} style={{ textAlign: 'center', minWidth: 0 }}>
-                          <div style={{ fontSize: isCompact ? 11 : 14, fontWeight: 600, marginBottom: 7 }}>{day.label}</div>
-                          <div style={{
-                            border: atual ? '2px solid #FFDE68' : '1px solid rgba(255,255,255,0.22)',
-                            borderRadius: 12,
-                            minHeight: isCompact ? 46 : 52,
-                            padding: isCompact ? 8 : 10,
-                            background: day.studied ? 'rgba(248,255,135,0.2)' : 'rgba(255,255,255,0.08)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}>
-                            <Image
-                              src={day.studied ? verificarIcon : cruzIcon}
-                              alt={day.studied ? 'Estudou' : 'Não estudou'}
-                              width={20}
-                              height={20}
-                              style={{ filter: day.studied ? FILTRO_VERDE : FILTRO_VERMELHO, display: 'block' }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div style={{ background: 'white', color: '#091541', borderRadius: 16, padding: 18, fontWeight: 600, lineHeight: '24px' }}>
-                  <span style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                    <Image src={caipoBoneco} alt="Caipo" width={30} height={30} style={{ objectFit: 'contain', flexShrink: 0 }} />
-                    {frequenciaData.streak.current > 0
-                      ? 'Você está construindo uma ótima sequência! Continue assim, um dia de cada vez.'
-                      : 'Tudo bem! Uma pausa não apaga suas conquistas. Que tal começar uma nova sequência?'}
-                  </span>
-                </div>
-              </div>
+              </>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: isCompact ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: 10 }}>
-                  {[
-                    [livrosIcon, 'Dias estudados', `${frequenciaData.stats.studied_days} dias`],
-                    [despertadorIcon, 'Tempo total de estudo', formatarTempo(frequenciaData.stats.total_minutes)],
-                    [alvoIcon, 'Rotina concluída', frequenciaData.stats.routine_percent === null ? '--' : `${frequenciaData.stats.routine_percent}%`],
-                    [tomateIcon, 'Pomodoros realizados', String(frequenciaData.stats.pomodoros)],
-                  ].map(([icone, titulo, valor]) => (
-                    <div key={titulo} style={{ background: 'rgba(255,255,255,0.12)', borderRadius: 14, padding: isCompact ? 12 : 14, minWidth: 0 }}>
-                      <Image src={icone} alt="" width={22} height={22} style={{ filter: FILTRO_BRANCO }} />
-                      <div style={{ fontSize: 12, lineHeight: '17px', marginTop: 5, minHeight: 34 }}>{titulo}</div>
-                      <div style={{ color: '#FFDE68', fontSize: isCompact ? 19 : 22, fontWeight: 700, marginTop: 5, overflowWrap: 'anywhere' }}>{valor}</div>
-                    </div>
-                  ))}
-                </div>
+              <p className={styles.tempoPendente}>Conclua uma sessão no <Link href="/pomodoro">Pomodoro</Link> para registrar seu tempo de estudo de hoje.</p>
+            )}
+          </section>
+
+          <div className={styles.acompanhamento}>
+            <section className={styles.conversa} aria-labelledby="frequencia-conversa-titulo">
+              <div className={styles.chamada}>
                 <div>
-                  <h3 style={{ margin: '0 0 14px', fontSize: 20, fontWeight: 600 }}>Tempo de estudo da semana</h3>
-                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: isCompact ? 5 : 10, height: 190, padding: '10px 4px 0', borderBottom: '1px solid rgba(255,255,255,0.28)' }}>
-                    {frequenciaData.week.map((day) => {
-                      const maximo = Math.max(...frequenciaData.week.map((item) => item.minutes), 1);
-                      const altura = day.minutes === 0 ? 4 : Math.max(12, (day.minutes / maximo) * 150);
-                      return (
-                        <div key={day.date} style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: 6 }}>
-                          <div title={`${day.minutes} minutos`} style={{ width: 'min(34px, 80%)', height: altura, background: day.minutes > 0 ? '#FFDE68' : 'rgba(255,255,255,0.25)', borderRadius: '7px 7px 2px 2px' }} />
-                          <span style={{ fontSize: isCompact ? 10 : 13, fontWeight: 600 }}>{day.label}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <h2 id="frequencia-conversa-titulo">Como foi seu estudo?</h2>
+                  <p>Conte o que funcionou e o que dificultou seu estudo de hoje.</p>
                 </div>
-                <div style={{ background: 'rgba(255,255,255,0.12)', borderRadius: 14, padding: 16, lineHeight: '24px', fontWeight: 600 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, color: '#FFDE68', marginBottom: 5 }}><Image src={alvoIcon} alt="" width={20} height={20} style={{ filter: FILTRO_BRANCO }} />Seu progresso</div>
-                  {frequenciaData.difference_minutes > 0
-                    ? `Você estudou ${formatarTempo(frequenciaData.difference_minutes)} a mais que na semana passada.`
-                    : frequenciaData.difference_minutes < 0
-                      ? `Você estudou ${formatarTempo(Math.abs(frequenciaData.difference_minutes))} a menos que na semana passada.`
-                      : 'Você manteve um ritmo parecido com o da semana passada.'}
-                </div>
-                <div style={{ background: 'white', color: '#091541', borderRadius: 16, padding: 18, fontWeight: 600, lineHeight: '24px' }}>
-                  <span style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                    <Image src={caipoBoneco} alt="Caipo" width={30} height={30} style={{ objectFit: 'contain', flexShrink: 0 }} />
-                    {frequenciaData.difference_minutes >= 0
-                      ? 'Você está conseguindo acompanhar sua rotina com mais frequência. Continue assim!'
-                      : 'Essa semana foi um pouco mais difícil, mas tudo bem. O importante é continuar tentando e encontrar uma rotina que funcione para você.'}
-                  </span>
-                </div>
+                <Image src="/frequencia/caipo-repouso.png" width={93} height={106} loading="eager" unoptimized alt="" />
               </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {chatAberto && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.7)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: 24,
-          }}
-        >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: 480,
-              height: 'min(70vh, 620px)',
-              background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-              borderRadius: 25,
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-              boxShadow: '0 8px 40px rgba(0,0,0,0.4)',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '14px 20px',
-                borderBottom: '1px solid rgba(255,255,255,0.15)',
-                flexShrink: 0,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Image
-                  src={caipoBoneco}
-                  alt="Caipo"
-                  width={40}
-                  height={40}
-                  style={{ background: 'white', borderRadius: '50%', padding: 3, objectFit: 'contain' }}
-                />
-                <div style={{ color: 'white', fontSize: 18, fontWeight: 600, fontFamily: 'Poppins' }}>Caipo</div>
-              </div>
-              <button
-                type="button"
-                aria-label="Fechar conversa"
-                onClick={() => setChatAberto(false)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  cursor: 'pointer',
-                  color: 'white',
-                  fontSize: 26,
-                  fontWeight: 600,
-                  lineHeight: 1,
-                  padding: '0 4px',
-                }}
-              >
-                ×
+              <button type="button" className={`${controles.botao} ${controles.principal} ${styles.botaoConversa}`} data-tutorial="frequencia-conversa" onClick={() => setChatAberto(true)}>
+                Conversar com o Caipo
               </button>
-            </div>
-
-            <div
-              ref={chatRef}
-              style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 16, scrollbarWidth: 'thin' }}
-            >
-              {mensagens.map((m) => (
-                <div
-                  key={m.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: m.autor === 'caipo' ? 'flex-start' : 'flex-end',
-                    marginBottom: 10,
-                    alignItems: 'flex-end',
-                    gap: 8,
-                  }}
-                >
-                  {m.autor === 'caipo' && (
-                    <Image
-                      src={caipoBoneco}
-                      alt="Caipo"
-                      width={34}
-                      height={34}
-                      style={{ background: 'white', borderRadius: '50%', padding: 2, objectFit: 'contain', flexShrink: 0 }}
-                    />
-                  )}
-                  <div
-                    style={{
-                      maxWidth: '78%',
-                      background: m.autor === 'caipo' ? '#FFFFFF' : '#FFDE68',
-                      color: '#091541',
-                      borderRadius: m.autor === 'caipo' ? '4px 16px 16px 16px' : '16px 4px 16px 16px',
-                      padding: '10px 14px',
-                      fontSize: 14,
-                      fontWeight: 600,
-                      lineHeight: '20px',
-                      fontFamily: 'Poppins',
-                    }}
-                  >
-                    {m.texto}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {!caipoDigitando && opcoesAtuais && opcoesAtuais.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, padding: '0 16px 10px', flexShrink: 0 }}>
-                {opcoesAtuais.map((op) => (
-                  <button
-                    key={op}
-                    type="button"
-                    onClick={() => enviarResposta(op)}
-                    style={{
-                      background: 'rgba(255,255,255,0.12)',
-                      border: '1px solid rgba(255,255,255,0.3)',
-                      borderRadius: 999,
-                      color: 'white',
-                      fontSize: 13,
-                      fontWeight: 600,
-                      fontFamily: 'Poppins',
-                      cursor: 'pointer',
-                      padding: '8px 14px',
-                    }}
-                  >
-                    {op}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {!caipoDigitando && indicePergunta >= BANCO_PERGUNTAS.length && (
-              <div style={{ display: 'flex', justifyContent: 'center', padding: '0 16px 12px', flexShrink: 0 }}>
-                <button
-                  type="button"
-                  onClick={() => setChatAberto(false)}
-                  style={{
-                    background: '#FFDE68',
-                    border: 'none',
-                    borderRadius: 999,
-                    color: '#091541',
-                    fontSize: 14,
-                    fontWeight: 600,
-                    fontFamily: 'Poppins',
-                    cursor: 'pointer',
-                    padding: '10px 22px',
-                  }}
-                >
-                  Fechar conversa
-                </button>
-              </div>
-            )}
+            </section>
+            {acoesRegistros}
           </div>
         </div>
       )}
+
+      {!temHistorico && frequencia && (
+        <details className={styles.maisAcoes}>
+          <summary data-tutorial="frequencia-acompanhamento">Acompanhamento</summary>
+          <div className={styles.atalhosAcompanhamento}>
+            <button className={styles.atalho} type="button" data-tutorial="frequencia-conversa" onClick={() => setChatAberto(true)}>Conversar com o Caipo</button>
+            {acoesRegistros}
+          </div>
+        </details>
+      )}
+
+      {frequencia && painelAberto === 'sequencia' && <PainelSequencia frequencia={frequencia} fechar={fecharPainel} />}
+      {frequencia && painelAberto === 'estatisticas' && <PainelEstatisticas frequencia={frequencia} fechar={fecharPainel} />}
+      {painelAberto === 'registros' && (
+        <PainelDialogo titulo="Meus registros" fechar={fecharPainel} className={styles.registrosDialogo}>
+          <p className={controles.texto}>Use o Registro diário depois de estudar e a Revisão semanal para fazer um balanço da semana.</p>
+          {acompanhamento?.erro && <p className={controles.texto} role="alert">{acompanhamento.erro}</p>}
+          <div className={styles.registrosLista}>
+            {dialogoRegistros.map(({ tipo, titulo, periodo, disponivel }) => {
+              const registro = painelAcompanhamento?.registros[tipo];
+              return (
+                <section className={styles.registro} key={tipo}>
+                  <div><h3>{titulo}</h3>{periodo && <p>{periodo}</p>}</div>
+                  <button
+                    className={`${controles.botao} ${tipo === 'diario' ? controles.principal : controles.secundario}`}
+                    type="button"
+                    disabled={!acompanhamentoPronto || (!disponivel && !registro)}
+                    onClick={() => abrirAcompanhamento(tipo)}
+                  >
+                    {registro ? 'Ver respostas' : 'Responder'}
+                  </button>
+                </section>
+              );
+            })}
+          </div>
+          <details className={styles.extrasRegistros}>
+            <summary>Outros acompanhamentos</summary>
+            {temHistorico && !ativa && <button type="button" className={styles.atalho} onClick={() => setPainelAberto('estatisticas')}>Ver estatísticas</button>}
+            <button className={styles.atalho} type="button" disabled={!acompanhamentoPronto} onClick={() => abrirAcompanhamento('rotina')}>Antes de estudar</button>
+            <Link className={styles.atalho} href="/feedback">Ver meu feedback</Link>
+          </details>
+          <button className={`${controles.botao} ${controles.secundario} ${styles.voltar}`} type="button" onClick={fecharPainel}>Voltar</button>
+        </PainelDialogo>
+      )}
+
+      <ConversaCaipo key={usuario.id} aberto={chatAberto} usuario={usuario} onClose={() => setChatAberto(false)} />
     </div>
   );
 }

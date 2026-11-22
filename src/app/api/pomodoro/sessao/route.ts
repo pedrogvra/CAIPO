@@ -1,172 +1,64 @@
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { db, isDatabaseConfigured } from '@/db';
-import { pomodoro_sessoes, ofensiva, historico_diario } from '@/db/schema';
+import { pool } from '@/db';
 import { verifyToken, getTokenFromCookie } from '@/lib/auth';
-import { getSupabaseConnectionStatus, supabaseInsert, supabaseSelect, supabaseUpdate } from '@/lib/supabase-data';
+import { fusoFrequencia } from '@/lib/frequencia-dados';
+import { getSupabaseConnectionStatus, supabaseRpc } from '@/lib/supabase-data';
 import { questionarioConcluido } from '@/lib/questionario-access';
-import { eq, and, desc } from 'drizzle-orm';
-import { getToday } from '@/lib/utils';
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const STATUS = new Set(['concluida', 'interrompida', 'andamento']);
+const textoOpcional = (valor: unknown, limite: number) =>
+  valor == null || typeof valor === 'string' && valor.length <= limite;
+const erro = (message: string, status: number) => NextResponse.json({ error: message }, { status });
 
 export async function POST(req: NextRequest) {
   try {
     const token = getTokenFromCookie(req.headers.get('cookie'));
-    if (!token) return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+    if (!token) return erro('Não autenticado.', 401);
     const payload = await verifyToken(token);
-    if (!payload) return NextResponse.json({ error: 'Token inválido.' }, { status: 401 });
+    if (!payload) return erro('Token inválido.', 401);
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return erro('Informe uma sessão válida.', 400);
+    const { sessao_id, usuario_id, materia_id, materia_nome, duracao_planejada, duracao_real,
+      status = 'andamento', motivo_pausa, time_zone } = body;
+
+    if (usuario_id !== undefined && usuario_id !== payload.userId) return erro('A conta da sessão mudou.', 403);
+    if (sessao_id != null && (typeof sessao_id !== 'string' || !UUID.test(sessao_id))
+      || materia_id != null && (typeof materia_id !== 'string' || !UUID.test(materia_id))
+      || !textoOpcional(materia_nome, 200) || !textoOpcional(motivo_pausa, 200)
+      || !Number.isInteger(duracao_planejada) || duracao_planejada < 1 || duracao_planejada > 1440
+      || duracao_real != null && (!Number.isInteger(duracao_real) || duracao_real < 0 || duracao_real > duracao_planejada)
+      || !STATUS.has(status)) {
+      return erro('Informe uma sessão válida.', 400);
+    }
+    if (time_zone != null && typeof time_zone !== 'string') return erro('Fuso horário inválido.', 400);
+    let fuso: string;
+    try { fuso = fusoFrequencia(time_zone ?? null); } catch { return erro('Fuso horário inválido.', 400); }
+
     if (!await questionarioConcluido(payload.userId)) {
       return NextResponse.json({ error: 'Conclua o questionário para usar o Pomodoro.', questionario_pendente: true }, { status: 403 });
     }
 
-    const body = await req.json();
-    const timeZone = typeof body.time_zone === 'string' && body.time_zone.length > 0 ? body.time_zone : undefined;
-    const valoresSessao = {
-      usuario_id: payload.userId,
-      materia_id: body.materia_id || null,
-      materia_nome: body.materia_nome || null,
-      duracao_planejada: body.duracao_planejada,
-      duracao_real: body.duracao_real || null,
-      status: body.status || 'andamento',
-      motivo_pausa: body.motivo_pausa || null,
+    const parametros = {
+      p_id: sessao_id ?? randomUUID(), p_usuario: payload.userId,
+      p_materia_id: materia_id ?? null, p_materia_nome: materia_nome?.trim() || null,
+      p_planejada: duracao_planejada, p_real: duracao_real ?? null, p_status: status,
+      p_motivo: motivo_pausa?.trim() || null, p_fuso: fuso,
     };
-    const { isConfigured: supabaseConfigured } = getSupabaseConnectionStatus();
-
-    if (supabaseConfigured) {
-      const inserted = await supabaseInsert<Array<Record<string, unknown>>>('pomodoro_sessoes', valoresSessao, { select: '*' });
-      const sessao = Array.isArray(inserted) ? inserted[0] : inserted;
-      let frequenciaAtiva = false;
-
-      if (body.status === 'concluida') {
-        const today = getToday(timeZone);
-        frequenciaAtiva = true;
-
-        const registrosOfensiva = await supabaseSelect<Array<Record<string, any>>>('ofensiva', {
-          select: '*',
-          usuario_id: `eq.${payload.userId}`,
-          data: `eq.${today}`,
-          limit: 1,
-        });
-        if (!registrosOfensiva?.length) {
-          const ultimo = await supabaseSelect<Array<Record<string, any>>>('ofensiva', {
-            select: '*',
-            usuario_id: `eq.${payload.userId}`,
-            order: 'data.desc',
-            limit: 1,
-          });
-          let streakAtual = 1;
-          let maiorStreak = 1;
-          if (ultimo?.length) {
-            const diffDias = Math.floor((new Date(today).getTime() - new Date(ultimo[0].data).getTime()) / 86400000);
-            if (diffDias === 1 && ultimo[0].estudou) streakAtual = (ultimo[0].streak_atual || 0) + 1;
-            maiorStreak = Math.max(streakAtual, ultimo[0].maior_streak || 0);
-          }
-          await supabaseInsert('ofensiva', {
-            usuario_id: payload.userId,
-            data: today,
-            estudou: true,
-            streak_atual: streakAtual,
-            maior_streak: maiorStreak,
-          });
-        }
-
-        const historico = await supabaseSelect<Array<Record<string, any>>>('historico_diario', {
-          select: '*',
-          usuario_id: `eq.${payload.userId}`,
-          data: `eq.${today}`,
-          limit: 1,
-        });
-        const duracao = body.duracao_real || body.duracao_planejada;
-        if (!historico?.length) {
-          await supabaseInsert('historico_diario', {
-            usuario_id: payload.userId,
-            data: today,
-            tempo_total: duracao,
-            sessoes_concluidas: 1,
-          });
-        } else {
-          await supabaseUpdate('historico_diario', {
-            tempo_total: (historico[0].tempo_total || 0) + duracao,
-            sessoes_concluidas: (historico[0].sessoes_concluidas || 0) + 1,
-          }, { id: `eq.${historico[0].id}` });
-        }
-      }
-
-      return NextResponse.json({ sessao, frequencia_ativa: frequenciaAtiva });
+    if (getSupabaseConnectionStatus().isConfigured) {
+      return NextResponse.json(await supabaseRpc('caipo_registrar_pomodoro', parametros));
     }
+    if (!pool) return erro('Banco não configurado.', 503);
 
-    if (!isDatabaseConfigured || !db) {
-      return NextResponse.json({ error: 'Banco não configurado.' }, { status: 503 });
-    }
-
-    const [sessao] = await db.insert(pomodoro_sessoes).values({
-      usuario_id: payload.userId,
-      materia_id: body.materia_id || null,
-      materia_nome: body.materia_nome || null,
-      duracao_planejada: body.duracao_planejada,
-      duracao_real: body.duracao_real || null,
-      status: body.status || 'andamento',
-      motivo_pausa: body.motivo_pausa || null,
-    }).returning();
-
-    let frequenciaAtiva = false;
-
-    // Only a completed focus session activates frequency for the current day.
-    if (body.status === 'concluida') {
-      const today = getToday(timeZone);
-      frequenciaAtiva = true;
-
-      const existingOfensiva = await db.select().from(ofensiva)
-        .where(and(eq(ofensiva.usuario_id, payload.userId), eq(ofensiva.data, today)))
-        .limit(1);
-
-      if (existingOfensiva.length === 0) {
-        const last = await db.select().from(ofensiva)
-          .where(eq(ofensiva.usuario_id, payload.userId))
-          .orderBy(desc(ofensiva.data)).limit(1);
-
-        let streakAtual = 1;
-        let maiorStreak = 1;
-        if (last.length > 0) {
-          const lastDate = new Date(last[0].data);
-          const todayDate = new Date(today);
-          const diffDays = Math.floor((todayDate.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24));
-          if (diffDays === 1 && last[0].estudou) {
-            streakAtual = (last[0].streak_atual || 0) + 1;
-          }
-          maiorStreak = Math.max(streakAtual, last[0].maior_streak || 0);
-        }
-
-        await db.insert(ofensiva).values({
-          usuario_id: payload.userId,
-          data: today,
-          estudou: true,
-          streak_atual: streakAtual,
-          maior_streak: maiorStreak,
-        });
-      }
-
-      // update historico diario
-      const existingHist = await db.select().from(historico_diario)
-        .where(and(eq(historico_diario.usuario_id, payload.userId), eq(historico_diario.data, today)))
-        .limit(1);
-
-      if (existingHist.length === 0) {
-        await db.insert(historico_diario).values({
-          usuario_id: payload.userId,
-          data: today,
-          tempo_total: body.duracao_real || body.duracao_planejada,
-          sessoes_concluidas: 1,
-        });
-      } else {
-        await db.update(historico_diario).set({
-          tempo_total: (existingHist[0].tempo_total || 0) + (body.duracao_real || body.duracao_planejada),
-          sessoes_concluidas: (existingHist[0].sessoes_concluidas || 0) + 1,
-        }).where(eq(historico_diario.id, existingHist[0].id));
-      }
-    }
-
-    return NextResponse.json({ sessao, frequencia_ativa: frequenciaAtiva });
-  } catch (err) {
-    console.error('Pomodoro sessao POST error:', err);
-    return NextResponse.json({ error: 'Erro interno.' }, { status: 500 });
+    const { rows } = await pool.query(
+      'SELECT public.caipo_registrar_pomodoro($1, $2, $3, $4, $5, $6, $7, $8, $9) AS resultado',
+      Object.values(parametros),
+    );
+    return NextResponse.json(rows[0].resultado);
+  } catch {
+    console.error('Não foi possível gravar a sessão do Pomodoro.');
+    return erro('Não foi possível gravar a sessão do Pomodoro.', 503);
   }
 }

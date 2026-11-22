@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redefina sua senha do Caipo</title>
+</head>
+<body style="margin:0;padding:0;background:#edf3fb;color:#132449;font-family:Arial,Helvetica,sans-serif;">
+  <div style="display:none;max-height:0;opacity:0;overflow:hidden;">Crie uma nova senha para voltar à sua conta no Caipo.</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#edf3fb;">
+    <tr><td align="center" style="padding:32px 16px;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:540px;border:1px solid #d4e0f1;border-radius:18px;background:#ffffff;overflow:hidden;">
+        <tr><td bgcolor="#15366a" style="padding:23px 28px;color:#ffffff;border-radius:17px 17px 0 0;border-bottom:4px solid #ffde68;">
+          <p style="margin:0;font-size:27px;line-height:32px;font-weight:700;letter-spacing:-0.5px;">Caipo</p>
+        </td></tr>
+        <tr><td style="padding:28px;">
+          <h1 style="margin:0 0 14px;font-size:26px;line-height:34px;color:#132449;">Redefina sua senha</h1>
+          <p style="margin:0 0 24px;font-size:16px;line-height:25px;color:#304765;">Recebemos um pedido para redefinir a senha da sua conta no Caipo. Abra o link abaixo para escolher uma nova senha.</p>
+          <table role="presentation" cellspacing="0" cellpadding="0">
+            <tr><td bgcolor="#ffde68" style="border-radius:10px;">
+              <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 23px;color:#132449;font-size:16px;line-height:22px;font-weight:700;text-decoration:none;border-radius:10px;">Redefinir minha senha</a>
+            </td></tr>
+          </table>
+          <p style="margin:24px 0 5px;font-size:14px;line-height:21px;color:#304765;">Se o botão não abrir, copie e cole este endereço no navegador.</p>
+          <p style="margin:0 0 24px;font-size:13px;line-height:20px;word-break:break-all;"><a href="{{ .ConfirmationURL }}" style="color:#1e55a8;">{{ .ConfirmationURL }}</a></p>
+          <p style="margin:0;padding:14px;border-radius:9px;background:#f1f5fb;font-size:14px;line-height:22px;color:#304765;">Se você não pediu uma nova senha, pode ignorar este e-mail.</p>
+        </td></tr>
+      </table>
+      <p style="margin:16px 0 0;font-size:13px;line-height:20px;color:#304765;">Equipe Caipo</p>
+    </td></tr>
+  </table>
+</body>
+</html>

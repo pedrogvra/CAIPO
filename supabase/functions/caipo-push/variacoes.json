@@ -1,0 +1,106 @@
+{
+  "foco": [
+    {
+      "titulo": "Pomodoro concluído",
+      "mensagem": "Seu tempo de foco terminou. Hora de fazer uma pausa.",
+      "icone": "/notificacoes/caipo-normal.png",
+      "expressao": "Caipo com expressão normal"
+    },
+    {
+      "titulo": "Mandou bem nesse foco!",
+      "mensagem": "Mais um Pomodoro completo. Levante e estique as pernas.",
+      "icone": "/notificacoes/caipo-piscando.png",
+      "expressao": "Caipo piscando um olho"
+    },
+    {
+      "titulo": "Terminou! Que tal uma água?",
+      "mensagem": "O cronômetro zerou. Aproveite a pausa para beber água.",
+      "icone": "/notificacoes/caipo-normal.png",
+      "expressao": "Caipo com expressão normal"
+    },
+    {
+      "titulo": "Foco feito, pausa merecida",
+      "mensagem": "Dê alguns minutos de descanso aos olhos antes de voltar.",
+      "icone": "/notificacoes/caipo-piscando.png",
+      "expressao": "Caipo piscando um olho"
+    }
+  ],
+  "cronograma": [
+    {
+      "titulo": "Seu estudo está chegando",
+      "mensagem": "{sessao}",
+      "icone": "/notificacoes/caipo-normal.png",
+      "expressao": "Caipo com expressão normal"
+    },
+    {
+      "titulo": "Olha a próxima sessão!",
+      "mensagem": "{sessao} Dá tempo de organizar a mesa.",
+      "icone": "/notificacoes/caipo-piscando.png",
+      "expressao": "Caipo piscando um olho"
+    },
+    {
+      "titulo": "Separe seu material",
+      "mensagem": "{sessao} Deixe por perto o que vai usar.",
+      "icone": "/notificacoes/caipo-normal.png",
+      "expressao": "Caipo com expressão normal"
+    },
+    {
+      "titulo": "Vamos estudar daqui a pouco?",
+      "mensagem": "{sessao} Abra o cronograma para conferir.",
+      "icone": "/notificacoes/caipo-piscando.png",
+      "expressao": "Caipo piscando um olho"
+    }
+  ],
+  "convite_rotina": [
+    {
+      "titulo": "Como você está antes de estudar?",
+      "mensagem": "São 3 perguntas para adaptar seus estudos ao seu momento.",
+      "icone": "/notificacoes/caipo-piscando.png",
+      "expressao": "Caipo piscando um olho"
+    }
+  ],
+  "convite_diario": [
+    {
+      "titulo": "Vamos olhar para o seu dia?",
+      "mensagem": "Quer preencher o Registro diário? São 5 perguntas rápidas sobre seu foco e o que pode melhorar.",
+      "icone": "/notificacoes/caipo-normal.png",
+      "expressao": "Caipo com expressão normal"
+    }
+  ],
+  "convite_semanal": [
+    {
+      "titulo": "Como foi sua semana?",
+      "mensagem": "Quer responder ao feedback semanal? São 7 perguntas para reconhecer seus avanços e planejar os próximos estudos.",
+      "icone": "/notificacoes/caipo-piscando.png",
+      "expressao": "Caipo piscando um olho"
+    }
+  ],
+  "convite_semanal_atrasado": [
+    {
+      "titulo": "Como foi a semana passada?",
+      "mensagem": "Não conseguiu responder no fim de semana? Quer fazer o feedback da semana anterior? São 7 perguntas.",
+      "icone": "/notificacoes/caipo-normal.png",
+      "expressao": "Caipo com expressão normal"
+    }
+  ],
+  "prioridade": [
+    {
+      "titulo": "Uma matéria precisa de mais tempo",
+      "mensagem": "{prioridade} Veja se cabe mais um horário na semana.",
+      "icone": "/notificacoes/caipo-triste.png",
+      "expressao": "Caipo triste"
+    },
+    {
+      "titulo": "Vamos ajustar sua semana?",
+      "mensagem": "{prioridade} Revise a distribuição das matérias.",
+      "icone": "/notificacoes/caipo-normal.png",
+      "expressao": "Caipo com expressão normal"
+    },
+    {
+      "titulo": "Dê espaço para uma prioridade",
+      "mensagem": "{prioridade} Abra o cronograma para conferir.",
+      "icone": "/notificacoes/caipo-triste.png",
+      "expressao": "Caipo triste"
+    }
+  ]
+}

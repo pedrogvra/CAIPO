@@ -1,0 +1,77 @@
+.pagina { width: 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1.46fr) minmax(0, 1fr); gap: 24px 16px; padding: 16px 23px 27px; border-radius: 20px; background: var(--caipo-primary, #1e55a8); }
+.titulo { grid-column: 1 / -1; min-width: 0; color: var(--caipo-on-primary, #fff); }
+.titulo h1 { margin: 0 0 4px; color: var(--caipo-yellow, #ffde68); font-size: 36px; font-weight: 600; line-height: 46px; letter-spacing: -.7px; }
+.titulo p { font-size: 14px; line-height: 20px; }
+.colunaPerfil, .colunaConta { display: flex; flex-direction: column; min-width: 0; min-height: 548px; border-radius: 15px; }
+.colunaPerfil { padding: 18px 22px 18px 19px; background: var(--caipo-surface, #fff); color: var(--caipo-text, #111e46); }
+.colunaConta { padding: 22px 20px; color: var(--caipo-on-primary, #fff); background: var(--caipo-navy, #123268); }
+.cartao { min-width: 0; }
+.cartao > h2 { margin: 0; font-weight: 600; }
+.perfil h2 { margin-bottom: 20px; font-size: 22px; line-height: 31px; }
+.formulario, .campo { display: grid; min-width: 0; }
+.formulario { row-gap: 17px; }
+.campo { gap: 6px; }
+.campo label { font-size: 14px; font-weight: 500; line-height: 20px; }
+.pagina .campo input { min-height: 49px; }
+.campo input[readonly] { background: var(--caipo-secondary, #e9f1fc); }
+.formulario > button { justify-self: start; min-width: 167px; margin-top: 13px; }
+.erroNome { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; color: #922f43; font-size: 12px; }
+:global([data-theme='dark']) .erroNome { color: #ffb4c3; }
+.erroNome span { flex: none; }
+.preferencias { margin-top: 39px; padding-top: 22px; border-top: 1px solid var(--caipo-border, #dce6f3); }
+.preferencias h2 { font-size: 19px; line-height: 27px; }
+.preferencias p { margin-top: 3px; color: var(--caipo-muted, #465978); font-size: 13px; line-height: 19px; }
+.preferencias button { margin-top: 28px; min-width: 189px; }
+.tutorial > h2, .conta > h2 { color: var(--caipo-yellow, #ffde68); font-size: 23px; line-height: 33px; }
+.tutorial > p, .conta > p, .notificacoes > p { margin-top: 11px; font-size: 14px; line-height: 20px; }
+.tutorial button { min-width: 145px; margin-top: 39px; border-color: transparent; color: #111e46; background: var(--caipo-yellow, #ffde68); }
+.conta { margin-top: 32px; padding-top: 22px; border-top: 1px solid var(--caipo-border, #dce6f3); }
+.notificacoes { grid-column: 1 / -1; padding: 20px; border-radius: 15px; background: var(--caipo-surface, #fff); color: var(--caipo-text, #111e46); }
+.notificacoes > h2 { font-size: 23px; line-height: 33px; }
+.conta > p { margin-top: 10px; }
+.conta > button, .notificacoes > button { margin-top: 16px; }
+.aparencia { display: none; }
+.confirmacao { --dialogo-altura: 262px; }
+.acoesDialogo { margin: auto 0 14px; }
+.acoesDialogo > button:first-child { min-width: 114px; }
+.acoesDialogo > button:nth-child(2) { min-width: 189px; }
+
+@media (max-width: 1023px) {
+  .pagina { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'titulo' 'perfil' 'tema' 'preferencias' 'notificacoes' 'tutorial' 'conta'; gap: 18px; padding: 0; border-radius: 0; background: transparent; }
+  .titulo { grid-area: titulo; color: var(--caipo-muted, #465978); }
+  .titulo h1 { margin: 0 0 5px; color: var(--caipo-text, #111e46); font-size: 36px; line-height: 42px; letter-spacing: normal; }
+  .colunaPerfil, .colunaConta { display: contents; }
+  .cartao { display: flex; flex-direction: column; margin: 0; padding: 20px; border: 1px solid var(--caipo-border, #dce6f3); border-radius: 15px; background: var(--caipo-surface, #fff); color: var(--caipo-text, #111e46); }
+  .cartao > h2 { margin: 0; color: var(--caipo-text, #111e46); font-size: 18px; line-height: 26px; }
+  .cartao > p { margin-top: 4px; color: var(--caipo-muted, #465978); font-size: 14px; line-height: 20px; }
+  .cartao > button { width: 100%; min-width: 0; margin-top: 12px; }
+  .perfil { grid-area: perfil; gap: 12px; }
+  .formulario { row-gap: 12px; }
+  .formulario > button { width: 100%; min-width: 0; margin-top: 0; }
+  .campo { gap: 5px; }
+  .campo label { font-size: 13px; line-height: 19px; }
+  .pagina .campo input { min-height: 48px; }
+  .campo input[readonly] { background: var(--caipo-surface, #fff); }
+  .preferencias { grid-area: preferencias; }
+  .tutorial { grid-area: tutorial; }
+  .tutorial button { border-color: var(--caipo-control, #8298bb); background: var(--caipo-surface, #fff); color: var(--caipo-link, #1e55a8); }
+  .conta { grid-area: conta; }
+  .notificacoes { grid-area: notificacoes; }
+  .aparencia { grid-area: tema; padding: 16px; }
+  .temas { display: flex; gap: 4px; margin-top: 11px; padding: 4px; border-radius: 11px; background: var(--caipo-secondary, #e9f1fc); }
+  .temas button { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin: 0; padding: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--caipo-text, #111e46); font-size: 14px; font-weight: 500; cursor: pointer; }
+  .temas button[aria-pressed='true'] { color: #111e46; background: var(--caipo-yellow, #ffde68); font-weight: 600; }
+  .temas button:focus-visible { outline: 2px solid var(--caipo-link, #1e55a8); outline-offset: 2px; }
+  .acoesDialogo { margin: 0; }
+}
+
+@media (max-width: 767px) {
+  .pagina { grid-template-areas: 'titulo' 'tema' 'perfil' 'preferencias' 'notificacoes' 'tutorial' 'conta'; }
+  .titulo h1 { font-size: 28px; line-height: 34px; }
+  .cartao { padding: 16px; }
+  .tutorial button { border-color: transparent; background: var(--caipo-yellow, #ffde68); color: #111e46; }
+}
+
+@media (768px <= width < 1024px) {
+  .acoesDialogo > button:only-child { color: #111e46; border-color: transparent; background: var(--caipo-yellow, #ffde68); }
+}

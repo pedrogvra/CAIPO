@@ -1,0 +1,35 @@
+.regiao {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top, 0px));
+  right: max(16px, env(safe-area-inset-right, 0px));
+  width: min(400px, calc(100vw - 32px));
+  z-index: 2000;
+  pointer-events: none;
+}
+.aviso {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--caipo-border, #dce6f3);
+  border-radius: 14px;
+  background: var(--caipo-surface, #fff);
+  color: var(--caipo-text, #111e46);
+  box-shadow: 0 8px 24px #09154133;
+  pointer-events: auto;
+  animation: aparecer 160ms ease-out;
+}
+.aviso p { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.icone { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-size: 18px; font-weight: 700; }
+.icone svg { width: 18px; height: 18px; }
+.sucesso .icone { color: #226342; background: #e7f4ec; }
+.erro .icone { color: #922f43; background: #fbecef; }
+:global([data-theme='dark']) .sucesso .icone { color: #acf2d1; background: #24463d; }
+:global([data-theme='dark']) .erro .icone { color: #ffb4c3; background: #492a3c; }
+.aviso button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--caipo-secondary, #e9f1fc); color: var(--caipo-link, #1e55a8); font-family: inherit; font-size: 21px; line-height: 1; cursor: pointer; }
+.aviso button:hover { background: var(--caipo-border, #dce6f3); }
+.aviso button:focus-visible { outline: 2px solid var(--caipo-link, #1e55a8); outline-offset: 2px; }
+@media (max-width: 767px) { .aviso button { width: 44px; height: 44px; } }
+@keyframes aparecer { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .aviso { animation: none; } }

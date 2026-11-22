@@ -1,0 +1,20 @@
+.experiment { composes: entradaCartao from '../flashcards/CartaoRevisao.module.css'; min-width: 0; max-width: 100%; margin-top: 14px; padding: 12px; border: 1px solid #dbe6f4; border-radius: 4px 14px 14px 14px; background: #f3f7fd; color: #091541; }
+.experiment,.experiment * { box-sizing: border-box; }
+.caption { margin: 0 0 9px; font-size: 11px; font-weight: 600; line-height: 1.65; }
+.modes,.reviewActions { display: flex; gap: 5px; min-width: 0; }
+.modes button,.reviewActions button { flex: 1; min-width: 0; min-height: 40px; padding: 6px 7px; border: 1px solid #c6d6ec; border-radius: 8px; background: white; color: #354873; font: inherit; font-size: 10px; font-weight: 600; line-height: 1.5; cursor: pointer; transition: background .2s ease,color .2s ease,transform .2s ease; }
+.modes button[aria-pressed="true"],.reviewActions button[aria-pressed="true"] { border-color: #1e55a8; background: #1e55a8; color: white; }
+.modes button:hover,.reviewActions button:hover { transform: translateY(-1px); }
+.rhythm { display: flex; align-items: center; gap: 12px; padding: 12px 0 7px; min-width: 0; animation: rhythmEnter 300ms ease-out both; }
+.duration { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 0 0 58px; width: 58px; height: 58px; border: 3px solid #b8d4f7; border-top-color: #1e55a8; border-radius: 50%; background: white; color: #1e55a8; }
+.duration strong { font-size: 23px; font-weight: 600; line-height: 1; }
+.duration span { margin-top: 3px; font-size: 9px; line-height: 1; }
+.rhythm p { min-width: 0; margin: 0; font-size: 11px; line-height: 1.7; }
+.note,.feedback { margin: 8px 0 0; color: #53647f; font-size: 10px; line-height: 1.7; overflow-wrap: anywhere; }
+.review { composes: entradaAvaliacao from '../flashcards/CartaoRevisao.module.css'; margin-top: 10px; }
+.reviewPrompt { margin: 0 0 6px; color: #354873; font-size: 10px; line-height: 1.7; }
+.restart { margin: 9px 0 0; padding: 4px 0; min-height: 32px; border: 0; background: transparent; color: #1e55a8; text-decoration: underline; text-underline-offset: 3px; font: inherit; font-size: 10px; line-height: 1.5; cursor: pointer; }
+.experiment button:focus-visible { outline: 3px solid #1e55a8; outline-offset: 3px; }
+@keyframes rhythmEnter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@media(max-width:360px) { .experiment { padding: 10px; }.modes button { font-size: 9px; padding: 6px 4px; }.rhythm { gap: 9px; }.rhythm p { font-size: 10px; }.duration { flex-basis: 52px; width: 52px; height: 52px; } }
+@media(prefers-reduced-motion:reduce) { .rhythm { animation-duration: 160ms; }.modes button:hover,.reviewActions button:hover { transform: none; } }

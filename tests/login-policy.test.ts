@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { criarEsperaLogin, formatarEsperaLogin, lerEsperaLogin, lerProtecaoLogin } from '../src/lib/login-policy';
+
+test('countdown formats seconds and fifteen minutes',()=>{assert.equal(formatarEsperaLogin(5),'0:05');assert.equal(formatarEsperaLogin(900),'15:00');assert.equal(formatarEsperaLogin(61),'1:01');assert.equal(formatarEsperaLogin(-1),'0:00')});
+test('valid server metadata is the only stored login protection',()=>{const protection={aguardeSegundos:5,tentativasRestantes:4,bloqueado:false};assert.deepEqual(lerProtecaoLogin({...protection,error:'wrong',senha:'never-stored'}),protection);const wait=criarEsperaLogin(' MARIA@example.test ',protection,1000);assert.equal(wait.email,'maria@example.test');assert.equal(wait.liberadoEm,6000);assert.deepEqual(lerEsperaLogin(JSON.stringify(wait),2000),wait);assert.equal('senha' in wait,false)});
+for(const value of [null,{},[],{aguardeSegundos:'5',tentativasRestantes:4,bloqueado:false},{aguardeSegundos:901,tentativasRestantes:0,bloqueado:true},{aguardeSegundos:5,tentativasRestantes:6,bloqueado:false},{aguardeSegundos:-1,tentativasRestantes:4,bloqueado:false}])test('invalid protection is ignored '+JSON.stringify(value),()=>assert.equal(lerProtecaoLogin(value),null));
+test('corrupt, future and expired browser snapshots do not block login',()=>{const wait=criarEsperaLogin('maria@example.test',{aguardeSegundos:900,tentativasRestantes:0,bloqueado:true},1000);assert.equal(lerEsperaLogin('bad JSON'),null);assert.equal(lerEsperaLogin(JSON.stringify(wait),999),null);assert.equal(lerEsperaLogin(JSON.stringify(wait),902000),null);assert.equal(lerEsperaLogin(JSON.stringify({...wait,liberadoEm:99999999}),2000),null)});

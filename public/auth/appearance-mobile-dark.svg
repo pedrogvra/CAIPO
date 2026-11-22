@@ -1,0 +1,14 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="44" height="44" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Tema de acesso / Ativar modo claro">
+<circle id="C&#195;&#173;rculo" cx="22" cy="22" r="17.5" fill="#192742" stroke="#899DC3"/>
+<g id="Sol" clip-path="url(#clip0_0_203)">
+<path id="Vector" d="M25.3331 22C25.3331 23.841 23.8408 25.3334 21.9998 25.3334C20.1589 25.3334 18.6665 23.841 18.6665 22C18.6665 20.1591 20.1589 18.6667 21.9998 18.6667C23.8408 18.6667 25.3331 20.1591 25.3331 22Z" stroke-width="1.41667" stroke-linecap="round" stroke-linejoin="round" stroke="#FFDE68"/>
+<path id="Vector_2" d="M21.9998 13.6667V15.3334M21.9998 28.6667V30.3334M13.6665 22H15.3331M28.6665 22H30.3331M16.1665 16.1667L17.4165 17.4167M26.5831 26.5834L27.8331 27.8334M27.8331 16.1667L26.5831 17.4167M17.4165 26.5834L16.1665 27.8334" stroke-width="1.41667" stroke-linecap="round" stroke-linejoin="round" stroke="#FFDE68"/>
+</g>
+</g>
+<defs>
+<clipPath id="clip0_0_203">
+<rect width="20" height="20" fill="white" transform="translate(12 12)"/>
+</clipPath>
+</defs>
+</svg>

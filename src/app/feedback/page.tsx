@@ -3,14 +3,18 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCaipoTheme } from '@/contexts/ThemeContext';
 import Image from 'next/image';
-import caipoBoneco from '../../../assets/Caipo boneco.svg';
+import Link from 'next/link';
+import FirstAccessContent from '@/components/auth/FirstAccessContent';
+import { BlocoSkeleton, SkeletonConteudo } from '@/components/layout/Carregamento';
 import { calcularPerfil } from '@/services/algoritmos/calcularPerfil';
 import type { Resposta } from '@/types/questionario';
 
 export default function FeedbackPage() {
   const router = useRouter();
   const { usuario, loading } = useAuth();
+  const { theme } = useCaipoTheme();
   const [perfil, setPerfil] = useState<ReturnType<typeof calcularPerfil> | null>(null);
   const [carregando, setCarregando] = useState(true);
 
@@ -31,188 +35,67 @@ export default function FeedbackPage() {
     }).catch(() => setCarregando(false));
   }, [usuario]);
 
-  const corMap = {
-    verde: { bg: '#1a5c2e', border: '#22c55e', text: '#86efac', emoji: '🌟' },
-    amarelo: { bg: '#5c4a1a', border: '#FFDE68', text: '#FFDE68', emoji: '⭐' },
-    vermelho: { bg: '#5c1a1a', border: '#f87171', text: '#fca5a5', emoji: '💪' },
-  };
+  if (loading || !usuario || carregando || !perfil) {
+    const isLoading = loading || !usuario || carregando;
+    return (
+      <FirstAccessContent title="Seu perfil de estudos">
+        <div className="first-access-card">
+          {isLoading ? <SkeletonConteudo label="Calculando seu perfil">
+            <BlocoSkeleton largura="70%" altura="28px" />
+            <BlocoSkeleton />
+            <BlocoSkeleton largura="82%" />
+            <BlocoSkeleton altura="64px" />
+          </SkeletonConteudo> : <>
+            <p role="status">Questionário não concluído ainda.</p>
+            <div className="first-access-actions">
+              <Link href="/questionario" className="first-access-action">Responder questionário</Link>
+            </div>
+          </>}
+        </div>
+      </FirstAccessContent>
+    );
+  }
 
-  if (loading || carregando) return (
-    <div className="page-loading" style={{ minHeight: '100vh', background: '#091541', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <div style={{ color: 'white', fontSize: 24, fontFamily: 'Poppins', fontWeight: 600 }}>Calculando seu perfil...</div>
-    </div>
-  );
-
-  if (!perfil) return (
-    <div style={{ minHeight: '100vh', background: '#091541', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 40 }}>
-      <div style={{ color: 'white', fontSize: 20, fontFamily: 'Poppins', fontWeight: 600, textAlign: 'center' }}>
-        Questionário não concluído ainda.
-      </div>
-      <button onClick={() => router.push('/questionario')} style={{
-        marginTop: 20, padding: '14px 32px', borderRadius: 12, background: '#FFDE68',
-        border: 'none', color: '#091541', fontSize: 18, fontWeight: 600, cursor: 'pointer', fontFamily: 'Poppins',
-      }}>
-        Responder Questionário
-      </button>
-    </div>
-  );
-
-  const cor = corMap[perfil.classificacao];
+  const headline = perfil.classificacao === 'verde'
+    ? 'Seu plano pode avançar com blocos de foco.'
+    : 'Seu plano pode começar com blocos curtos.';
+  const recommendations = [
+    {
+      title: 'Blocos de foco',
+      text: '25 a 50 min, conforme sua disponibilidade.',
+    },
+    {
+      title: 'Pausas',
+      text: 'Reserve 5 min entre blocos.',
+    },
+    {
+      title: 'Revisão',
+      text: 'Separe um dia para recuperar o conteúdo.',
+    },
+  ];
 
   return (
-    <div className="feedback-shell" style={{
-      minHeight: '100vh',
-      background: '#091541',
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: '24px 16px 24px',
-      boxSizing: 'border-box',
-      fontFamily: 'Poppins',
-      overflow: 'visible',
-    }}>
-      <div className="feedback-content" style={{ width: '100%', maxWidth: 620, margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, paddingRight: 8, paddingBottom: 0 }}>
-        {/* Header com Caipo */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 18, overflow: 'visible' }}>
-          <div style={{ marginTop: 0, overflow: 'visible', display: 'flex', justifyContent: 'center' }}>
-            <Image
-              src={caipoBoneco}
-              alt="Caipo"
-              width={120}
-              height={120}
-              style={{ objectFit: 'contain', display: 'block', width: 'clamp(64px, 9vw, 120px)', height: 'auto', maxWidth: '120px' }}
-            />
+    <FirstAccessContent title="Seu perfil de estudos">
+      <div className="first-access-card first-access-card--result caipo-content-in">
+        <Image className="first-access-mascot" src={theme === 'dark' ? '/auth/feedback-wink-dark.png' : '/auth/feedback-wink.png'} alt="" width={165} height={187} loading="eager" unoptimized />
+        <Image className="first-access-profile-compact" src="/auth/feedback-caipo-compact.svg" alt="" width={63.8559} height={72.5905} loading="eager" />
+        <div className="first-access-body">
+          <h2>{headline}</h2>
+          <p className="first-access-summary">Use os horários disponíveis e faça uma pausa entre as matérias.</p>
+          <div className="first-access-tips">
+            {recommendations.map(({ title, text }) => (
+              <section className="first-access-tip" key={title}>
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </section>
+            ))}
           </div>
-          <div style={{
-            background: 'white',
-            borderRadius: 12,
-            padding: '10px 16px',
-            color: '#091541',
-            fontSize: 15,
-            fontWeight: 600,
-            textAlign: 'center',
-            marginTop: 10,
-            maxWidth: 360,
-            lineHeight: '22px',
-          }}>
-            Analisei suas respostas e preparei seu diagnóstico personalizado!
+          <div className="first-access-actions">
+            <Link href="/cronograma" className="first-access-action">Montar cronograma</Link>
+            <Link href="/dashboard" className="first-access-link first-access-link--outline">Ir para o Início</Link>
           </div>
-        </div>
-
-        {/* Card do perfil */}
-        <div style={{
-          width: '100%',
-          maxWidth: 560,
-          margin: '0 auto',
-          background: `linear-gradient(156deg, ${cor.bg} 0%, #091541 100%)`,
-          border: `2px solid ${cor.border}`,
-          borderRadius: 12,
-          padding: '14px 16px',
-          boxShadow: '6px 6px 10.6px rgba(0, 0, 0, 0.25)',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 0 }}>
-            <div style={{ fontSize: 38 }}>{cor.emoji}</div>
-            <div>
-              <div style={{ color: cor.text, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                Seu perfil de estudante
-              </div>
-              <div style={{ color: 'white', fontSize: 18, fontWeight: 700, lineHeight: '26px', marginTop: 2 }}>
-                {perfil.descricao}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Pontos fortes */}
-        <div style={{
-          width: '100%',
-          maxWidth: 560,
-          margin: '0 auto',
-          background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-          borderRadius: 12,
-          padding: 14,
-          boxShadow: '6px 6px 10.6px rgba(0, 0, 0, 0.25)',
-        }}>
-          <div style={{ color: '#FFDE68', fontSize: 18, fontWeight: 600, marginBottom: 12 }}>
-            Seus pontos fortes
-          </div>
-          {perfil.pontos_fortes.map((pf, i) => (
-            <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
-              <div style={{
-                width: 8, height: 8, borderRadius: '50%', background: '#FFDE68',
-                marginTop: 8, flexShrink: 0,
-              }} />
-              <span style={{ color: 'white', fontSize: 15, fontWeight: 600, lineHeight: '22px' }}>{pf}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Hábitos a desenvolver */}
-        <div style={{
-          width: '100%',
-          maxWidth: 560,
-          margin: '0 auto',
-          background: 'linear-gradient(156deg, #1E55A8 0%, #091541 100%)',
-          borderRadius: 12,
-          padding: 14,
-          boxShadow: '6px 6px 10.6px rgba(0, 0, 0, 0.25)',
-        }}>
-          <div style={{ color: '#F8FF87', fontSize: 18, fontWeight: 600, marginBottom: 12 }}>
-            Hábitos a desenvolver
-          </div>
-          {perfil.habitos_desenvolver.map((h, i) => (
-            <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
-              <div style={{
-                width: 8, height: 8, borderRadius: '50%', background: '#F8FF87',
-                marginTop: 8, flexShrink: 0,
-              }} />
-              <span style={{ color: 'white', fontSize: 15, fontWeight: 600, lineHeight: '22px' }}>{h}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* CTA */}
-        <div style={{ width: '100%', maxWidth: 560, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 10, paddingBottom: 8 }}>
-          <button
-            onClick={() => router.push('/cronograma')}
-              style={{
-              width: '100%',
-              height: 48,
-              borderRadius: 12,
-              border: 'none',
-              background: '#FFDE68',
-              color: '#091541',
-              fontSize: 17,
-              fontWeight: 700,
-              cursor: 'pointer',
-              fontFamily: 'Poppins',
-              boxShadow: '4px 4px 5.5px rgba(0, 0, 0, 0.25)',
-            }}
-          >
-            Criar meu cronograma
-          </button>
-
-          <button
-            onClick={() => router.push('/dashboard')}
-            style={{
-              width: '100%',
-              padding: '10px 12px',
-              borderRadius: 12,
-              border: '2px solid rgba(255,255,255,0.2)',
-              background: 'transparent',
-              color: 'rgba(255,255,255,0.7)',
-              fontSize: 15,
-              fontWeight: 600,
-              cursor: 'pointer',
-              fontFamily: 'Poppins',
-              marginBottom: 4,
-            }}
-          >
-            Ver meu dashboard
-          </button>
         </div>
       </div>
-    </div>
+    </FirstAccessContent>
   );
 }

@@ -2,71 +2,24 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db, isDatabaseConfigured } from '@/db';
 import { ofensiva, historico_diario } from '@/db/schema';
 import { verifyToken, getTokenFromCookie } from '@/lib/auth';
-import { getSupabaseConnectionStatus, supabaseSelect } from '@/lib/supabase-data';
 import { eq, and, desc } from 'drizzle-orm';
 import { getToday } from '@/lib/utils';
-
-const getTodayRange = () => {
-  const today = getToday();
-  const inicio = new Date(`${today}T00:00:00.000Z`);
-  const fim = new Date(inicio);
-  fim.setUTCDate(fim.getUTCDate() + 1);
-  return { today, inicio: inicio.toISOString(), fim: fim.toISOString() };
-};
+import { calcularSequencia } from '@/lib/frequencia';
+import { carregarDiasEstudo, fusoFrequencia } from '@/lib/frequencia-dados';
 
 export async function GET(req: NextRequest) {
   try {
     const token = getTokenFromCookie(req.headers.get('cookie'));
-    if (!token) return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
-    const payload = await verifyToken(token);
-    if (!payload) return NextResponse.json({ error: 'Token inválido.' }, { status: 401 });
-
-    const { isConfigured: supabaseConfigured } = getSupabaseConnectionStatus();
-    if (supabaseConfigured) {
-      const { today } = getTodayRange();
-      const registrosHoje = await supabaseSelect<Array<{ streak_atual?: number; estudou?: boolean }>>('ofensiva', {
-        select: 'streak_atual,estudou',
-        usuario_id: `eq.${payload.userId}`,
-        data: `eq.${today}`,
-        limit: 1,
-      });
-      const registrosHistoricos = await supabaseSelect<Array<{ maior_streak?: number }>>('ofensiva', {
-        select: 'maior_streak',
-        usuario_id: `eq.${payload.userId}`,
-        order: 'data.desc',
-        limit: 1,
-      });
-      return NextResponse.json({
-        streak_atual: registrosHoje?.[0]?.streak_atual || 0,
-        maior_streak: registrosHistoricos?.[0]?.maior_streak || 0,
-        frequencia_ativa: registrosHoje?.[0]?.estudou === true,
-      });
-    }
-
-    if (!isDatabaseConfigured || !db) {
-      return NextResponse.json({ streak_atual: 0, maior_streak: 0, frequencia_ativa: false });
-    }
-
-    const today = getToday();
-    const [registroHoje] = await db
-      .select({ streak_atual: ofensiva.streak_atual, estudou: ofensiva.estudou })
-      .from(ofensiva)
-      .where(and(eq(ofensiva.usuario_id, payload.userId), eq(ofensiva.data, today)))
-      .limit(1);
-    const [registroHistorico] = await db
-      .select({ maior_streak: ofensiva.maior_streak })
-      .from(ofensiva)
-      .where(eq(ofensiva.usuario_id, payload.userId))
-      .orderBy(desc(ofensiva.data))
-      .limit(1);
-
-    return NextResponse.json({
-      streak_atual: registroHoje?.streak_atual || 0,
-      maior_streak: registroHistorico?.maior_streak || 0,
-      frequencia_ativa: registroHoje?.estudou === true,
-    });
-  } catch (err) {
-    console.error('Ofensiva GET error:', err);
+    const payload = token ? await verifyToken(token) : null;
+    if (!payload) return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+    const timeZone = fusoFrequencia(req.headers.get('x-time-zone'));
+    const today = getToday(timeZone);
+    const records = await carregarDiasEstudo(payload.userId, timeZone);
+    const streak = calcularSequencia(records.filter(r => (r.tempo_total || 0) > 0 || (r.sessoes_concluidas || 0) > 0).map(r => r.data), today);
+    return NextResponse.json({ streak_atual: streak.current, maior_streak: streak.best, frequencia_ativa: streak.active }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    if (error instanceof RangeError) return NextResponse.json({ error: 'Fuso horário inválido.' }, { status: 400 });
+    console.error('Ofensiva GET error:', error);
     return NextResponse.json({ error: 'Erro interno.' }, { status: 500 });
   }
 }

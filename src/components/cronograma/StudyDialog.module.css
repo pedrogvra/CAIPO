@@ -1,0 +1,40 @@
+
+.dialog {
+  position: fixed;
+  inset: 0;
+  width: min(590px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 24px;
+  overflow: auto;
+  border: 0;
+  border-radius: 20px;
+  background: var(--caipo-surface, #fff);
+  color: var(--caipo-text, #111e46);
+}
+.dialog::backdrop { background: #0c19368c; }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.heading h2 { margin: 0; font-size: 26px; line-height: 1.35; font-weight: 600; letter-spacing: -.25px; }
+.close { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--caipo-link, #1e55a8); font-size: 24px; line-height: 1; cursor: pointer; }
+.close::before { display: grid; place-items: center; content: url('/estudo/dialog-close.svg'); }
+:global([data-theme='dark']) .close::before { filter: brightness(1.9) saturate(.7); }
+.description { margin: 8px 0 15px; color: var(--caipo-muted, #465978); font-size: 14px; line-height: 20px; }
+.actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 16px; }
+.primary, .secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 9px 23px; border: 1px solid; border-radius: 9px; font: inherit; font-size: 14px; font-weight: 600; text-align: center; cursor: pointer; }
+.primary { border-color: var(--caipo-yellow, #ffde68); background: var(--caipo-yellow, #ffde68); color: #111e46; }
+.secondary { border-color: var(--caipo-control, #8298bb); background: var(--caipo-surface, #fff); color: var(--caipo-link, #1e55a8); }
+.dialog button:disabled { opacity: .55; cursor: not-allowed; }
+
+@media (max-width: 1023px) {
+  .dialog { width: min(514px, calc(100vw - 32px)); padding: 24px 28px; }
+  .close { width: 44px; height: 44px; background: var(--caipo-secondary, #e7effb); }
+  .actions { flex-direction: column-reverse; }
+}
+
+@media (max-width: 767px) {
+  .dialog { inset: auto 0 0; width: 100%; max-width: none; margin: 0; padding: 16px 22px max(16px, env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; }
+  .dialog::before { display: block; width: 38px; height: 4px; margin: 0 auto 14px; border-radius: 4px; background: var(--caipo-control, #8298bb); content: ''; }
+  .heading h2 { font-size: 23px; }
+  .description { margin-top: 14px; }
+}
+
