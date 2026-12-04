@@ -9,13 +9,26 @@ import Link from 'next/link';
 import FirstAccessContent from '@/components/auth/FirstAccessContent';
 import { BlocoSkeleton, SkeletonConteudo } from '@/components/layout/Carregamento';
 import { calcularPerfil } from '@/services/algoritmos/calcularPerfil';
-import type { Resposta } from '@/types/questionario';
+import { resumirDesempenhoEscolar } from '@/services/caipo/dadosIniciais';
+import { resumirPontosDiagnostico } from '@/services/caipo/diagnosticoInicial';
+import type { EstadoAtual } from '@/services/caipo/types';
+
+type ProgressoQuestionario = {
+  pontuacao_atual?: number | null;
+  respostas_json?: EstadoAtual | null;
+};
+
+type RespostaProgressoQuestionario = {
+  progresso?: ProgressoQuestionario | null;
+};
 
 export default function FeedbackPage() {
   const router = useRouter();
   const { usuario, loading } = useAuth();
   const { theme } = useCaipoTheme();
   const [perfil, setPerfil] = useState<ReturnType<typeof calcularPerfil> | null>(null);
+  const [resumoDesempenho, setResumoDesempenho] = useState<string | null>(null);
+  const [resumoPontos, setResumoPontos] = useState<ReturnType<typeof resumirPontosDiagnostico>>({ pontosFortes: [], aDesenvolver: [] });
   const [carregando, setCarregando] = useState(true);
 
   useEffect(() => {
@@ -24,12 +37,17 @@ export default function FeedbackPage() {
 
   useEffect(() => {
     if (!usuario) return;
-    fetch('/api/questionario/progresso').then(r => r.json()).then(d => {
+    fetch('/api/questionario/progresso').then(r => r.json()).then((d: RespostaProgressoQuestionario) => {
       if (d.progresso) {
         const p = d.progresso;
-        const respostas = (p.respostas_json || {}) as Record<string, Resposta>;
-        const resultado = calcularPerfil(p.pontuacao_atual || 0, respostas, []);
+        const estado = p.respostas_json;
+        const resultado = calcularPerfil(p.pontuacao_atual || 0, {}, []);
         setPerfil(resultado);
+        setResumoDesempenho(resumirDesempenhoEscolar(
+          estado?.dados_iniciais?.desempenho_escolar,
+          estado?.dados_iniciais?.area_dificuldade,
+        ));
+        setResumoPontos(resumirPontosDiagnostico(estado?.diagnostico_inicial?.respostas));
       }
       setCarregando(false);
     }).catch(() => setCarregando(false));
@@ -59,6 +77,9 @@ export default function FeedbackPage() {
   const headline = perfil.classificacao === 'verde'
     ? 'Seu plano pode avançar com blocos de foco.'
     : 'Seu plano pode começar com blocos curtos.';
+  const pontosFortes = resumoPontos.pontosFortes.join(', ');
+  const aDesenvolver = resumoPontos.aDesenvolver.join(', ');
+  const temResumoPerfil = Boolean(resumoDesempenho || pontosFortes || aDesenvolver);
   const recommendations = [
     {
       title: 'Blocos de foco',
@@ -81,7 +102,13 @@ export default function FeedbackPage() {
         <Image className="first-access-profile-compact" src="/auth/feedback-caipo-compact.svg" alt="" width={63.8559} height={72.5905} loading="eager" />
         <div className="first-access-body">
           <h2>{headline}</h2>
-          <p className="first-access-summary">Use os horários disponíveis e faça uma pausa entre as matérias.</p>
+          {temResumoPerfil && (
+            <p className="first-access-summary">
+              {resumoDesempenho && <>{resumoDesempenho} </>}
+              {pontosFortes && <><strong>Pontos fortes:</strong> {pontosFortes}. </>}
+              {aDesenvolver && <><strong>A desenvolver:</strong> {aDesenvolver}.</>}
+            </p>
+          )}
           <div className="first-access-tips">
             {recommendations.map(({ title, text }) => (
               <section className="first-access-tip" key={title}>

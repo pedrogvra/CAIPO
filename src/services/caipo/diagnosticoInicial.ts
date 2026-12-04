@@ -93,3 +93,52 @@ export function buildResumoDiagnostico(classificacao: string) {
   }
   return 'Você ainda está desenvolvendo seus hábitos de estudo. Vamos montar um cronograma leve e eficiente para ajudar você a ganhar confiança.';
 }
+
+const RESUMOS_POR_PERGUNTA: Record<string, { forte: string; desenvolver: string }> = {
+  q1: { forte: 'reflete sobre como estuda', desenvolver: 'refletir sobre a forma de estudar' },
+  q2: { forte: 'conhece como aprende melhor', desenvolver: 'experimentar formas diferentes de aprender' },
+  q3: { forte: 'confia na própria capacidade de aprender', desenvolver: 'fortalecer a confiança para aprender' },
+  q4: { forte: 'já usa boas estratégias de estudo', desenvolver: 'experimentar revisão e exercícios' },
+  q5: { forte: 'busca alternativas quando tem dúvidas', desenvolver: 'procurar outra explicação ou pedir ajuda' },
+  q6: { forte: 'percebe quando aprendeu um conteúdo', desenvolver: 'verificar o aprendizado com exercícios' },
+  q7: { forte: 'revisa conteúdos antigos', desenvolver: 'retomar conteúdos com revisões' },
+  q8: { forte: 'consegue manter o foco', desenvolver: 'reduzir distrações durante o estudo' },
+  q9: { forte: 'lida bem com a rotina de estudos', desenvolver: 'planejar pausas e cuidar do bem-estar' },
+  q10: { forte: 'tem motivação para aprender', desenvolver: 'conectar os estudos a objetivos pessoais' },
+};
+
+export function resumirPontosDiagnostico(respostas: Record<string, string | string[]> = {}) {
+  const avaliacao = DIAGNOSTICO_PERGUNTAS.flatMap((pergunta) => {
+    const resposta = respostas[pergunta.id];
+    if (!resposta) return [];
+
+    const pontuacoes = (Array.isArray(resposta) ? resposta : [resposta])
+      .map(opcao => pergunta.pontos[opcao])
+      .filter((pontuacao): pontuacao is number => pontuacao !== undefined);
+    if (pontuacoes.length === 0) return [];
+
+    const pontuacao = Math.max(...pontuacoes);
+    const pontuacaoMaxima = Math.max(...Object.values(pergunta.pontos));
+    const resumo = RESUMOS_POR_PERGUNTA[pergunta.id];
+    if (!resumo || pontuacaoMaxima === 0) return [];
+
+    return [{ proporcao: pontuacao / pontuacaoMaxima, ...resumo }];
+  });
+
+  if (avaliacao.length < 2) return { pontosFortes: [], aDesenvolver: [] };
+
+  const maiorProporcao = Math.max(...avaliacao.map(item => item.proporcao));
+  const menorProporcao = Math.min(...avaliacao.map(item => item.proporcao));
+  if (maiorProporcao === menorProporcao) return { pontosFortes: [], aDesenvolver: [] };
+
+  const pontosFortes = avaliacao
+    .filter(item => item.proporcao === maiorProporcao)
+    .slice(0, 1)
+    .map(item => item.forte);
+  const aDesenvolver = avaliacao
+    .filter(item => item.proporcao === menorProporcao)
+    .slice(0, 1)
+    .map(item => item.desenvolver);
+
+  return { pontosFortes, aDesenvolver };
+}

@@ -14,6 +14,38 @@ export const DESEMPENHO_ESCOLAR_OPTIONS = [
   'Tenho bastante dificuldade nas matérias: tiro notas baixas e preciso fazer recuperação com frequência.',
 ] as const;
 
+const RESUMOS_DESEMPENHO_ESCOLAR: { opcoes: readonly string[]; resumo: string }[] = [
+  {
+    opcoes: [DESEMPENHO_ESCOLAR_OPTIONS[0], DESEMPENHO_ESCOLAR_OPTIONS_LEGADAS[0]],
+    resumo: 'Desempenho bom: notas boas e poucas dificuldades.',
+  },
+  {
+    opcoes: [DESEMPENHO_ESCOLAR_OPTIONS[1], DESEMPENHO_ESCOLAR_OPTIONS_LEGADAS[1]],
+    resumo: 'Desempenho mediano: notas na média e algumas dificuldades.',
+  },
+  {
+    opcoes: [DESEMPENHO_ESCOLAR_OPTIONS[2]],
+    resumo: 'Dificuldades em algumas matérias, mas costuma passar sem recuperação.',
+  },
+  {
+    opcoes: [DESEMPENHO_ESCOLAR_OPTIONS_LEGADAS[2]],
+    resumo: 'Desempenho abaixo da média, mas costuma passar sem recuperação.',
+  },
+  {
+    opcoes: [DESEMPENHO_ESCOLAR_OPTIONS[3], DESEMPENHO_ESCOLAR_OPTIONS_LEGADAS[3]],
+    resumo: 'Desempenho baixo: notas baixas e recuperação frequente.',
+  },
+];
+
+export function resumirDesempenhoEscolar(desempenho?: string | null, areasDificuldade?: string[] | null): string | null {
+  if (!desempenho) return null;
+  const resumo = RESUMOS_DESEMPENHO_ESCOLAR.find(({ opcoes }) => opcoes.includes(desempenho))?.resumo;
+  if (!resumo) return null;
+
+  const areas = (areasDificuldade || []).filter(area => AREA_OPCOES.some(opcao => opcao === area));
+  return areas.length > 0 ? `${resumo} Priorize ${areas.join(', ')}.` : resumo;
+}
+
 export const AREA_OPCOES = ['Natureza', 'Exatas', 'Linguagem', 'Humanas'] as const;
 export const OBJETIVO_OPTIONS = ['ENEM', 'Vestibular', 'Faculdade', 'Trabalho', 'Ainda não sei'] as const;
 
