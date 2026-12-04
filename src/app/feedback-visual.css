@@ -20,6 +20,13 @@
 .caipo-skeleton-acesso { max-width: 480px; margin: auto; padding: 18px; }
 .auth-shell .caipo-skeleton { --skeleton-fill: color-mix(in srgb, var(--access-muted) 30%, var(--access-field)); }
 
+html[data-theme-switching],
+html[data-theme-switching] *,
+html[data-theme-switching] *::before,
+html[data-theme-switching] *::after {
+  transition: none !important;
+}
+
 @media (max-width: 767px) {
   .caipo-skeleton-columns { grid-template-columns: minmax(0, 1fr); }
   .caipo-skeleton-panel { padding: 16px; }

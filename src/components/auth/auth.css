@@ -74,8 +74,13 @@
   pointer-events: auto;
 }
 
+.auth-theme-button .caipo-theme-art { display: grid; }
+.auth-theme-button .auth-theme-desktop, .auth-theme-button .auth-theme-mobile { grid-area: 1 / 1; }
 .auth-theme-button .auth-theme-mobile { display: none; }
 .auth-theme-desktop { width: 76px; height: 40px; }
+.auth-theme-button .auth-theme-dark { visibility: hidden; }
+[data-theme='dark'] .auth-theme-button .auth-theme-light { visibility: hidden; }
+[data-theme='dark'] .auth-theme-button .auth-theme-dark { visibility: visible; }
 .auth-header .auth-theme-button { margin-top: 2px; }
 .auth-illustration { position: absolute; inset: 0 0 0 auto; width: min(71.875vw, 110.58dvh); overflow: hidden; pointer-events: none; }
 .auth-illustration-scene {
@@ -381,6 +386,13 @@
   .auth-intro .auth-form-message { font-size: 14px; line-height: 20px; }
   .auth-intro .auth-form-actions { grid-row: 5; width: min(100%, 548px); justify-self: center; margin-top: 0; padding: 18px 24px max(24px, env(safe-area-inset-bottom)); gap: 8px; }
   .auth-intro .auth-form-button { width: 100%; }
+}
+
+@media (min-width: 560px) and (max-width: 767px) {
+  .auth-illustration-scene {
+    left: max(0px, calc(50% - 300px));
+    width: min(100%, 600px);
+  }
 }
 
 @media (min-width: 768px) and (max-width: 1023px), (min-width: 1024px) and (max-aspect-ratio: 6/5) {

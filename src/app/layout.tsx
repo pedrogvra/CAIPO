@@ -29,7 +29,7 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-const initializeCaipoTheme = `try { if (localStorage.getItem('caipo-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch {}`;
+const initializeCaipoTheme = `try { document.documentElement.dataset.theme = localStorage.getItem('caipo-theme') === 'dark' ? 'dark' : 'light'; } catch { document.documentElement.dataset.theme = 'light'; }`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
