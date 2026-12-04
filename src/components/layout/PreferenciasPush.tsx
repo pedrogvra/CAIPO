@@ -38,7 +38,7 @@ export default function PreferenciasPush({ usuario, className }: { usuario: stri
   return (
     <section id="notificacoes" className={className} aria-labelledby="titulo-notificacoes">
       <h2 id="titulo-notificacoes">Notificações</h2>
-      <p>Receba até um aviso de foco e um de planejamento por dia neste dispositivo.</p>
+      <p>Receba até um aviso de foco por dia, lembretes 10 minutos antes de cada sessão e convites diários quando disponíveis.</p>
       {disponivel === false && <p>No iPhone ou iPad, adicione o Caipo à Tela de Início e abra o app para ativar os avisos.</p>}
       <button
         className={`${controles.botao} ${controles.secundario}`}

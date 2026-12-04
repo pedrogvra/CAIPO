@@ -66,6 +66,21 @@ export async function desativarPush(usuario: string) {
   }
 }
 
+export async function sincronizarFusoPush(usuario: string) {
+  if (!pushDisponivel() || localStorage.getItem(INSCRICAO) !== usuario) return;
+  const inscricao = await leituraDaInscricao();
+  if (!inscricao) return;
+  const resposta = await fetch(API, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      endpoint: inscricao.endpoint,
+      fuso: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo',
+    }),
+  });
+  if (!resposta.ok) throw new Error('Não foi possível atualizar o fuso dos avisos.');
+}
+
 export async function programarAvisoFoco(usuario: string, focoEm: number | null, revisao: number) {
   if (!pushDisponivel() || localStorage.getItem(INSCRICAO) !== usuario) return;
   const inscricao = await leituraDaInscricao();

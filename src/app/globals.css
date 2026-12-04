@@ -701,6 +701,24 @@ input, button, select, textarea {
   .app-main:has(.auth-shell) {
     height: 100dvh !important;
     min-height: 0 !important;
-    overflow: hidden !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .app-main:has(.auth-shell) > .app-route {
+    flex: 1 0 auto;
+    min-height: 100dvh;
+  }
+
+  .app-main:has(.auth-shell) .auth-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .app-main:has(.auth-shell) .auth-panel {
+    height: auto;
+    min-height: 100dvh;
   }
 }

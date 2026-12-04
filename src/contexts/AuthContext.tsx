@@ -4,7 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { Usuario } from '@/types/usuario';
 import { lerProtecaoLogin, type LoginProtection } from '@/lib/login-policy';
 import { limparConversa } from '@/lib/caipo-conversa-storage';
-import { desativarPush } from '@/lib/push-client';
+import { desativarPush, sincronizarFusoPush } from '@/lib/push-client';
 
 export type QuestionarioStatus = 'loading' | 'pendente' | 'concluido' | 'erro' | 'idle';
 
@@ -105,6 +105,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void Promise.resolve().then(loadQuestionarioStatus);
     }
   }, [usuario, loading, loadQuestionarioStatus]);
+
+  const usuarioId = usuario?.id;
+  useEffect(() => {
+    if (loading || !usuarioId) return;
+    const sincronizar = () => {
+      void sincronizarFusoPush(usuarioId).catch(error => {
+        console.error('Erro ao sincronizar o fuso das notificações:', error);
+      });
+    };
+    sincronizar();
+    window.addEventListener('focus', sincronizar);
+    return () => window.removeEventListener('focus', sincronizar);
+  }, [loading, usuarioId]);
 
   const login = async (email: string, senha: string) => {
     const res = await fetch('/api/auth/login', {

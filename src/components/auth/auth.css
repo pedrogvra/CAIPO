@@ -405,6 +405,15 @@
   .auth-intro .auth-form-actions { padding-bottom: max(40px, env(safe-area-inset-bottom)); }
 }
 
-@media (min-width: 768px) and (max-height: 560px) and (max-width: 1023px) {
+@media (min-width: 768px) and (max-height: 700px) and (max-width: 1023px) {
+  .auth-panel { --auth-hero-height: clamp(140px, 30dvh, 180px); }
+  .auth-shell--cadastro .auth-panel { --auth-hero-height: clamp(140px, 28dvh, 170px); }
+  .auth-shell .auth-body {
+    margin-top: -20px;
+    padding-top: 16px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .auth-form, .auth-form-actions, .auth-fields, .auth-shell--cadastro .auth-fields { gap: 10px; }
+  .auth-shell--cadastro :is(.auth-form, .auth-fields, .auth-form-actions) { gap: 8px; }
   .auth-illustration-scene { transform: rotate(-1.88deg) scale(.7); transform-origin: 50% 0; }
 }

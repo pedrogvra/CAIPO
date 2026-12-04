@@ -11,6 +11,7 @@ import { BlocoSkeleton, SkeletonConteudo, SkeletonPagina, Spinner } from '@/comp
 import { useDataLocal } from '@/hooks/useDataLocal';
 import { resumoDoDia } from '@/lib/cronograma-dia';
 import { dataLocalIso, chaveEstudo, type CronogramaDia } from '@/lib/cronograma-acompanhamento';
+import { saudacaoPorNome } from '@/lib/saudacao';
 import { CRONOGRAMA_TUTORIAL, cronogramaDiaTutorial } from '@/lib/tutorial-exemplos';
 import './dashboard.css';
 
@@ -168,7 +169,7 @@ export default function DashboardPage() {
       <section data-tutorial="inicio-resumo" className="home-grid" aria-label="Resumo dos seus estudos" aria-busy={carregandoResumo}>
         <section className="home-welcome" aria-labelledby="welcome-title">
           <div className="home-greeting">
-            <p>Seja bem-vinda,</p>
+            <p>{saudacaoPorNome(primeiroNome)}</p>
             <h1 id="welcome-title" title={primeiroNome}>{primeiroNome}!</h1>
             <p>Vamos estudar?</p>
           </div>
